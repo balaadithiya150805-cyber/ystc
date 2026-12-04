@@ -1,10 +1,10 @@
 import {
   CalendarCheck2,
-  GraduationCap,
   LogOut,
   Settings2,
   UsersRound,
 } from 'lucide-react'
+import ThemeToggle from './ThemeToggle.jsx'
 
 const tabs = [
   { id: 'attendance', label: 'Attendance', icon: CalendarCheck2 },
@@ -66,8 +66,8 @@ function Navbar({ activePage, onNavigate, isAdmin, canEdit, profile, user, onSig
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="flex min-h-[4.5rem] items-center justify-between gap-3 md:hidden">
             <div className="flex min-w-0 items-center gap-2.5">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm shadow-indigo-200">
-                <GraduationCap aria-hidden="true" size={22} />
+              <span className="ystc-logo-frame flex h-10 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-200 p-0.5 shadow-sm">
+                <img src="/ystc-logo.png" alt="" aria-hidden="true" className="size-full object-contain" />
               </span>
               <div className="min-w-0">
                 <p className="truncate text-sm font-bold leading-tight text-slate-900">
@@ -80,6 +80,7 @@ function Navbar({ activePage, onNavigate, isAdmin, canEdit, profile, user, onSig
               <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ring-inset ${permission.className}`}>
                 {permission.label}
               </span>
+              <ThemeToggle />
               <button
                 type="button"
                 onClick={onSignOut}
@@ -94,8 +95,8 @@ function Navbar({ activePage, onNavigate, isAdmin, canEdit, profile, user, onSig
 
           <div className="hidden min-h-[5rem] items-center justify-between gap-5 md:flex">
             <div className="flex min-w-[12rem] items-center gap-3">
-              <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-sm shadow-indigo-200">
-                <GraduationCap aria-hidden="true" size={25} strokeWidth={2} />
+              <span className="ystc-logo-frame flex h-11 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-slate-200 p-0.5 shadow-sm">
+                <img src="/ystc-logo.png" alt="" aria-hidden="true" className="size-full object-contain" />
               </span>
               <div>
                 <p className="text-base font-bold tracking-tight text-slate-900">Young Scholars</p>
@@ -120,6 +121,7 @@ function Navbar({ activePage, onNavigate, isAdmin, canEdit, profile, user, onSig
                   {permission.label}
                 </span>
               </div>
+              <ThemeToggle />
               <button
                 type="button"
                 onClick={onSignOut}

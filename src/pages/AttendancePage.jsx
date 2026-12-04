@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Clipboard,
   CalendarDays,
+  CloudUpload,
   Download,
   LayoutGrid,
   LoaderCircle,
@@ -15,18 +16,32 @@ import {
 } from 'lucide-react'
 import ConfirmModal from '../components/ConfirmModal.jsx'
 import Skeleton from '../components/Skeleton.jsx'
+import {
+  ATTENDANCE_STATUSES,
+  ATTENDANCE_STATUS_BY_CODE,
+  calculateAttendanceCounts,
+  getNextAttendanceStatus,
+} from '../constants/attendanceStatuses.js'
+import { ATTENDANCE_SESSIONS } from '../constants/attendanceSessions.js'
 import { STANDARDS } from '../constants/standards.js'
 import { useToast } from '../context/ToastContext.jsx'
 import { useAuth } from '../context/useAuth.js'
-import {
-  notifyGoogleSheetsSyncFailure,
-  syncRecordsToGoogleSheets,
-} from '../lib/googleSheetsSync.js'
+import { saveCsvToGoogleDrive } from '../lib/saveCsvToGoogleDrive.js'
 import { supabase } from '../lib/supabase.js'
-import { downloadCsv, sanitizeFilenamePart } from '../utils/exportCsv.js'
+import {
+  createCsvContent,
+  downloadCsvContent,
+  sanitizeFilenamePart,
+} from '../utils/exportCsv.js'
 
 const WEEKDAY_INITIALS = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
 const WHATSAPP_STORAGE_KEY = 'ystc_whatsapp_number'
+const BULK_ACTION_LABELS = {
+  P: 'Mark All Present',
+  S: 'Mark All Sunday',
+  H: 'Mark All Holiday',
+  clear: 'Clear Day',
+}
 
 function getToday() {
   const now = new Date()
@@ -52,8 +67,32 @@ function formatReportDate(date) {
   return `${day}-${month}-${year}`
 }
 
-function createAttendanceKey(studentId, date) {
-  return `${studentId}:${date}`
+function createAttendanceKey(studentId, date, session) {
+  return `${studentId}:${date}:${session}`
+}
+
+function summarizeAttendanceForStudents(students, attendance, date, session) {
+  const groups = { P: [], A: [], L: [], S: [], H: [], unmarked: [] }
+
+  for (const student of students) {
+    const status = attendance[createAttendanceKey(student.id, date, session)]
+    if (Object.hasOwn(groups, status)) groups[status].push(student)
+    else groups.unmarked.push(student)
+  }
+
+  const counts = calculateAttendanceCounts(
+    students.map((student) => attendance[createAttendanceKey(student.id, date, session)]),
+  )
+
+  return {
+    present: groups.P,
+    absent: groups.A,
+    latecomers: groups.L,
+    sundays: groups.S,
+    holidays: groups.H,
+    unmarked: groups.unmarked,
+    counts,
+  }
 }
 
 function readWhatsappNumber() {
@@ -70,15 +109,19 @@ function AttendancePage() {
   const { toast } = useToast()
   const [monthYear, setMonthYear] = useState(getCurrentMonth)
   const [selectedDate, setSelectedDate] = useState(getToday)
+  const [selectedSession, setSelectedSession] = useState('Morning')
   const [standardFilter, setStandardFilter] = useState('All')
   const [searchText, setSearchText] = useState('')
   const [whatsappNumber, setWhatsappNumber] = useState(readWhatsappNumber)
   const [viewMode, setViewMode] = useState(() =>
     window.matchMedia('(min-width: 768px)').matches ? 'monthly' : 'daily',
   )
+  const [quickBrush, setQuickBrush] = useState('cycle')
+  const [bulkAction, setBulkAction] = useState('P')
   const [students, setStudents] = useState([])
   const [attendance, setAttendance] = useState({})
   const [loading, setLoading] = useState(true)
+  const [isSavingToDrive, setIsSavingToDrive] = useState(false)
   const [bulkSaving, setBulkSaving] = useState(false)
   const [pendingCells, setPendingCells] = useState(() => new Set())
   const [errorMessage, setErrorMessage] = useState('')
@@ -148,7 +191,7 @@ function AttendancePage() {
             .order('name', { ascending: true }),
           supabase
             .from('attendance')
-            .select('student_id, attendance_date, status')
+            .select('student_id, attendance_date, session, status')
             .gte('attendance_date', monthStart)
             .lte('attendance_date', monthEnd),
         ])
@@ -159,8 +202,9 @@ function AttendancePage() {
 
         const nextAttendance = {}
         for (const record of attendanceResult.data ?? []) {
-          nextAttendance[createAttendanceKey(record.student_id, record.attendance_date)] =
-            record.status
+          nextAttendance[
+            createAttendanceKey(record.student_id, record.attendance_date, record.session)
+          ] = record.status
         }
 
         setStudents(studentResult.data ?? [])
@@ -203,95 +247,209 @@ function AttendancePage() {
     [students, standardFilter],
   )
 
-  const reportSummary = useMemo(() => {
-    const present = []
-    const absent = []
-    const unmarked = []
+  const reportSummariesBySession = useMemo(
+    () =>
+      Object.fromEntries(
+        ATTENDANCE_SESSIONS.map((session) => [
+          session,
+          summarizeAttendanceForStudents(reportStudents, attendance, selectedDate, session),
+        ]),
+      ),
+    [reportStudents, attendance, selectedDate],
+  )
 
-    for (const student of reportStudents) {
-      const status = attendance[createAttendanceKey(student.id, selectedDate)]
-      if (status === 'P') present.push(student)
-      else if (status === 'A') absent.push(student)
-      else unmarked.push(student)
+  const reportCombinedCounts = useMemo(() => {
+    const statuses = ATTENDANCE_SESSIONS.flatMap((session) =>
+      reportStudents.map(
+        (student) =>
+          attendance[createAttendanceKey(student.id, selectedDate, session)],
+      ),
+    )
+    const counts = calculateAttendanceCounts(statuses)
+    return {
+      ...counts,
+      unmarked:
+        reportStudents.length * ATTENDANCE_SESSIONS.length -
+        counts.totalP -
+        counts.totalA -
+        counts.totalL -
+        counts.totalS -
+        counts.totalH,
     }
-
-    return { present, absent, unmarked }
-  }, [reportStudents, attendance, selectedDate])
+  }, [attendance, reportStudents, selectedDate])
 
   const quickMarkSummary = useMemo(() => {
     let marked = 0
     for (const student of filteredStudents) {
-      if (attendance[createAttendanceKey(student.id, selectedDate)]) marked += 1
+      if (attendance[createAttendanceKey(student.id, selectedDate, selectedSession)]) marked += 1
     }
     return { marked, total: filteredStudents.length }
-  }, [attendance, filteredStudents, selectedDate])
+  }, [attendance, filteredStudents, selectedDate, selectedSession])
 
-  const todaySummary = useMemo(() => {
-    let present = 0
-    let absent = 0
-    for (const student of reportStudents) {
-      const status = attendance[createAttendanceKey(student.id, today)]
-      if (status === 'P') present += 1
-      if (status === 'A') absent += 1
-    }
-    return { present, absent }
-  }, [attendance, reportStudents, today])
+  const todaySummariesBySession = useMemo(
+    () =>
+      Object.fromEntries(
+        ATTENDANCE_SESSIONS.map((session) => [
+          session,
+          summarizeAttendanceForStudents(reportStudents, attendance, today, session),
+        ]),
+      ),
+    [attendance, reportStudents, today],
+  )
 
-  const dailyPresentCounts = useMemo(
+  const dailyAttendanceSummaries = useMemo(
     () =>
       Array.from({ length: daysInMonth }, (_, dayIndex) => {
         const date = getMonthDate(monthYear, dayIndex + 1)
-        return filteredStudents.reduce(
-          (count, student) =>
-            count + (attendance[createAttendanceKey(student.id, date)] === 'P' ? 1 : 0),
-          0,
+        const counts = calculateAttendanceCounts(
+          filteredStudents.map((student) =>
+            attendance[createAttendanceKey(student.id, date, selectedSession)],
+          ),
         )
+        const onlyNonWorkingDayMarks =
+          counts.totalS + counts.totalH > 0 &&
+          counts.totalP + counts.totalA + counts.totalL === 0
+        const dayIndicator =
+          onlyNonWorkingDayMarks
+            ? counts.totalS && counts.totalH
+              ? 'S/H'
+              : counts.totalS
+                ? 'S'
+                : 'H'
+            : ''
+        return {
+          ...counts,
+          attended: counts.totalP + counts.totalL,
+          dayIndicator,
+        }
       }),
-    [attendance, daysInMonth, filteredStudents, monthYear],
+    [attendance, daysInMonth, filteredStudents, monthYear, selectedSession],
   )
 
-  const monthCountsByStudent = useMemo(() => {
+  const monthCountsByStudentAndSession = useMemo(() => {
     const counts = {}
     for (const student of filteredStudents) {
-      counts[student.id] = { present: 0, absent: 0 }
-      for (let day = 1; day <= daysInMonth; day += 1) {
-        const status = attendance[createAttendanceKey(student.id, getMonthDate(monthYear, day))]
-        if (status === 'P') counts[student.id].present += 1
-        if (status === 'A') counts[student.id].absent += 1
+      const sessionCounts = Object.fromEntries(
+        ATTENDANCE_SESSIONS.map((session) => {
+          const statuses = Array.from({ length: daysInMonth }, (_, index) =>
+            attendance[
+              createAttendanceKey(
+                student.id,
+                getMonthDate(monthYear, index + 1),
+                session,
+              )
+            ],
+          )
+          return [session, calculateAttendanceCounts(statuses)]
+        }),
+      )
+      const combinedStatuses = ATTENDANCE_SESSIONS.flatMap((session) =>
+        Array.from({ length: daysInMonth }, (_, index) =>
+          attendance[
+            createAttendanceKey(
+              student.id,
+              getMonthDate(monthYear, index + 1),
+              session,
+            )
+          ],
+        ),
+      )
+      counts[student.id] = {
+        ...sessionCounts,
+        combined: calculateAttendanceCounts(combinedStatuses),
       }
     }
     return counts
   }, [attendance, daysInMonth, filteredStudents, monthYear])
 
-  const whatsappMessage = useMemo(() => {
-    const className =
-      standardFilter === 'All' ? 'All Standards' : standardFilter
-    const absentList = reportSummary.absent.length
-      ? reportSummary.absent
-          .map((student, index) => `${index + 1}. ${student.name} (${student.standard})`)
-          .join('\n')
-      : 'None - 100% Present!'
-    const presentList = reportSummary.present.length
-      ? reportSummary.present
-          .map((student, index) => `${index + 1}. ${student.name} (${student.standard})`)
-          .join('\n')
-      : 'None'
+  const monthCountsByStudent = useMemo(
+    () =>
+      Object.fromEntries(
+        filteredStudents.map((student) => [
+          student.id,
+          monthCountsByStudentAndSession[student.id]?.[selectedSession] ??
+            calculateAttendanceCounts(),
+        ]),
+      ),
+    [filteredStudents, monthCountsByStudentAndSession, selectedSession],
+  )
 
+  const whatsappMessage = useMemo(() => {
+    const className = standardFilter === 'All' ? 'All Standards' : standardFilter
+    const formatNames = (students) =>
+      students.length
+        ? students
+            .map((student, index) => `${index + 1}. ${student.name} (${student.standard})`)
+            .join('\n')
+        : 'None'
+    const formatCounts = (summary) => [
+      `Present: ${summary.present.length}`,
+      `Latecomer: ${summary.latecomers.length}`,
+      `Absent: ${summary.absent.length}`,
+      ...(summary.sundays.length ? [`Sunday: ${summary.sundays.length}`] : []),
+      ...(summary.holidays.length ? [`Holiday: ${summary.holidays.length}`] : []),
+      `Unmarked: ${summary.unmarked.length}`,
+    ].join(' | ')
+    const sessionSections = ATTENDANCE_SESSIONS.map((session) => {
+      const summary = reportSummariesBySession[session]
+      const allMarkedAsSundayOrHoliday =
+        reportStudents.length > 0 &&
+        summary.unmarked.length === 0 &&
+        summary.present.length === 0 &&
+        summary.absent.length === 0 &&
+        summary.latecomers.length === 0 &&
+        summary.sundays.length + summary.holidays.length === reportStudents.length
+      const notice = allMarkedAsSundayOrHoliday
+        ? `Notice: ${session} marked as ${
+            summary.sundays.length && summary.holidays.length
+              ? 'Sunday / Holiday'
+              : summary.sundays.length
+                ? 'Sunday'
+                : 'Holiday'
+          }`
+        : ''
+
+      return [
+        `${session} Session`,
+        formatCounts(summary),
+        ...(notice ? [notice] : []),
+        '',
+        `${session} Absent Students:`,
+        formatNames(summary.absent),
+        ...(summary.latecomers.length
+          ? ['', `${session} Latecomers:`, formatNames(summary.latecomers)]
+          : []),
+        '',
+        `${session} Present Students:`,
+        formatNames(summary.present),
+      ].join('\n')
+    })
+    const combinedCounts = [
+      `Present: ${reportCombinedCounts.totalP}`,
+      `Latecomer: ${reportCombinedCounts.totalL}`,
+      `Absent: ${reportCombinedCounts.totalA}`,
+      ...(reportCombinedCounts.totalS ? [`Sunday: ${reportCombinedCounts.totalS}`] : []),
+      ...(reportCombinedCounts.totalH ? [`Holiday: ${reportCombinedCounts.totalH}`] : []),
+      `Unmarked: ${reportCombinedCounts.unmarked}`,
+    ].join(' | ')
     return [
       '*Young Scholars Tuition Center*',
       'Daily Attendance Report',
       `Date: ${formatReportDate(selectedDate)}`,
       `Class: ${className}`,
       `Total Students: ${reportStudents.length}`,
-      `Present: ${reportSummary.present.length} | Absent: ${reportSummary.absent.length} | Unmarked: ${reportSummary.unmarked.length}`,
       '',
-      'Absent Students:',
-      absentList,
+      `Combined session marks (Morning + Evening, counted separately): ${combinedCounts}`,
       '',
-      'Present Students:',
-      presentList,
+      ...sessionSections.flatMap((section) => [section, '']),
     ].join('\n')
-  }, [reportStudents.length, reportSummary, selectedDate, standardFilter])
+  }, [
+    reportCombinedCounts,
+    reportStudents.length,
+    reportSummariesBySession,
+    selectedDate,
+    standardFilter,
+  ])
 
   const handleMonthChange = (nextMonth) => {
     if (!nextMonth) return
@@ -325,17 +483,11 @@ function AttendancePage() {
     toast.error(message)
   }
 
-  const syncSavedAttendance = (records) => {
-    void syncRecordsToGoogleSheets(records).catch((error) =>
-      notifyGoogleSheetsSyncFailure(toast, 'Attendance', error),
-    )
-  }
-
   const updatePendingCellSet = () => {
     setPendingCells(new Set(pendingCellsRef.current))
   }
 
-  const saveCellStatus = async (studentId, date, nextStatus) => {
+  const saveCellStatus = async (studentId, date, nextStatus, session = selectedSession) => {
     if (!canEdit || bulkSavingRef.current) return
     if (!supabase) {
       setErrorMessage('Supabase is not configured. Check your .env file.')
@@ -346,7 +498,7 @@ function AttendancePage() {
       return
     }
 
-    const key = createAttendanceKey(studentId, date)
+    const key = createAttendanceKey(studentId, date, session)
     if (pendingCellsRef.current.has(key)) return
 
     const previousStatus = attendance[key] ?? ''
@@ -370,10 +522,11 @@ function AttendancePage() {
             {
               student_id: studentId,
               attendance_date: date,
+              session,
               status: nextStatus,
               marked_by: user.id,
             },
-            { onConflict: 'student_id,attendance_date' },
+            { onConflict: 'student_id,attendance_date,session' },
           )
         if (error) throw error
       } else {
@@ -382,11 +535,9 @@ function AttendancePage() {
           .delete()
           .eq('student_id', studentId)
           .eq('attendance_date', date)
+          .eq('session', session)
         if (error) throw error
       }
-      syncSavedAttendance([
-        { recordType: 'attendance', studentId, attendanceDate: date },
-      ])
     } catch (error) {
       setAttendance((currentAttendance) => {
         const revertedAttendance = { ...currentAttendance }
@@ -401,14 +552,23 @@ function AttendancePage() {
     }
   }
 
-  const cycleCell = (studentId, date) => {
-    const currentStatus = attendance[createAttendanceKey(studentId, date)] ?? ''
-    const nextStatus = currentStatus === '' ? 'P' : currentStatus === 'P' ? 'A' : ''
+  const handleMonthlyCellClick = (studentId, date) => {
+    const currentStatus =
+      attendance[createAttendanceKey(studentId, date, selectedSession)] ?? ''
+    const nextStatus =
+      quickBrush === 'cycle'
+        ? getNextAttendanceStatus(currentStatus)
+        : quickBrush === 'clear'
+          ? ''
+          : currentStatus === quickBrush
+            ? ''
+            : quickBrush
     return saveCellStatus(studentId, date, nextStatus)
   }
 
   const selectCellStatus = (studentId, date, status) => {
-    const currentStatus = attendance[createAttendanceKey(studentId, date)] ?? ''
+    const currentStatus =
+      attendance[createAttendanceKey(studentId, date, selectedSession)] ?? ''
     return saveCellStatus(studentId, date, currentStatus === status ? '' : status)
   }
 
@@ -438,7 +598,7 @@ function AttendancePage() {
     container.scrollTo({ left: Math.max(0, left), behavior: 'smooth' })
   }
 
-  const markAllPresent = () => {
+  const openBulkActionConfirm = () => {
     if (!canEdit || !supabase || bulkSavingRef.current) return
     if (!user?.id) {
       setErrorMessage('Your session has expired. Please sign in again.')
@@ -454,7 +614,7 @@ function AttendancePage() {
     setIsBulkConfirmOpen(true)
   }
 
-  const confirmMarkAllPresent = async () => {
+  const confirmBulkAction = async () => {
     if (!canEdit || !supabase || bulkSavingRef.current) return
     if (!user?.id || filteredStudents.length === 0) {
       setIsBulkConfirmOpen(false)
@@ -462,17 +622,21 @@ function AttendancePage() {
     }
 
     const dateLabel = formatReportDate(selectedDate)
+    const actionLabel = BULK_ACTION_LABELS[bulkAction]
+    const nextStatus = bulkAction === 'clear' ? '' : bulkAction
+    const session = selectedSession
     bulkSavingRef.current = true
     setErrorMessage('')
     const previousStatuses = {}
     const rows = filteredStudents.map((student) => {
-      const key = createAttendanceKey(student.id, selectedDate)
+      const key = createAttendanceKey(student.id, selectedDate, session)
       previousStatuses[key] = attendance[key] ?? ''
       pendingCellsRef.current.add(key)
       return {
         student_id: student.id,
         attendance_date: selectedDate,
-        status: 'P',
+        session,
+        status: nextStatus,
         marked_by: user.id,
       }
     })
@@ -481,25 +645,30 @@ function AttendancePage() {
     setAttendance((currentAttendance) => {
       const nextAttendance = { ...currentAttendance }
       for (const row of rows) {
-        nextAttendance[createAttendanceKey(row.student_id, row.attendance_date)] = 'P'
+        const key = createAttendanceKey(row.student_id, row.attendance_date, row.session)
+        if (nextStatus) nextAttendance[key] = nextStatus
+        else delete nextAttendance[key]
       }
       return nextAttendance
     })
 
     try {
-      const { error } = await supabase
-        .from('attendance')
-        .upsert(rows, { onConflict: 'student_id,attendance_date' })
-      if (error) throw error
-      syncSavedAttendance(
-        rows.map((row) => ({
-          recordType: 'attendance',
-          studentId: row.student_id,
-          attendanceDate: row.attendance_date,
-        })),
-      )
+      if (nextStatus) {
+        const { error } = await supabase
+          .from('attendance')
+          .upsert(rows, { onConflict: 'student_id,attendance_date,session' })
+        if (error) throw error
+      } else {
+        const { error } = await supabase
+          .from('attendance')
+          .delete()
+          .in('student_id', rows.map((row) => row.student_id))
+          .eq('attendance_date', selectedDate)
+          .eq('session', session)
+        if (error) throw error
+      }
       toast.success(
-        `Marked ${filteredStudents.length} students Present for ${dateLabel}.`,
+        `${actionLabel} for ${filteredStudents.length} students in the ${session} session on ${dateLabel}.`,
       )
     } catch (error) {
       setAttendance((currentAttendance) => {
@@ -510,11 +679,11 @@ function AttendancePage() {
         }
         return revertedAttendance
       })
-      showExactError(error, 'Unable to mark all students present.')
+      showExactError(error, `Unable to ${actionLabel.toLocaleLowerCase()}.`)
     } finally {
       for (const row of rows) {
         pendingCellsRef.current.delete(
-          createAttendanceKey(row.student_id, row.attendance_date),
+          createAttendanceKey(row.student_id, row.attendance_date, row.session),
         )
       }
       bulkSavingRef.current = false
@@ -532,7 +701,7 @@ function AttendancePage() {
     setIsWhatsAppModalOpen(false)
   }
 
-  const exportAttendance = () => {
+  const buildAttendanceCsv = () => {
     if (loading || filteredStudents.length === 0) return
 
     const [year, month] = monthYear.split('-').map(Number)
@@ -541,56 +710,175 @@ function AttendancePage() {
       const weekday = new Date(year, month - 1, day).toLocaleDateString('en-US', {
         weekday: 'short',
       })
-      return `${String(day).padStart(2, '0')} (${weekday})`
+      return ATTENDANCE_SESSIONS.map(
+        (session) => `${String(day).padStart(2, '0')} ${session} (${weekday})`,
+      )
     })
+    const getStudentSessionCounts = (studentId, session) =>
+      monthCountsByStudentAndSession[studentId]?.[session] ?? calculateAttendanceCounts()
+    const getStudentCombinedCounts = (studentId) =>
+      monthCountsByStudentAndSession[studentId]?.combined ?? calculateAttendanceCounts()
+    const countColumns = (counts) => [
+      counts.totalP,
+      counts.totalA,
+      counts.totalL,
+      counts.totalS,
+      counts.totalH,
+      `${counts.attendancePercentage.toFixed(1)}%`,
+    ]
     const rows = filteredStudents.map((student, index) => {
-      const counts = monthCountsByStudent[student.id] ?? { present: 0, absent: 0 }
-      const markedDays = counts.present + counts.absent
-      const percentage = markedDays
-        ? `${((counts.present / markedDays) * 100).toFixed(1)}%`
-        : '0%'
       const dailyStatuses = Array.from({ length: daysInMonth }, (_, dayIndex) => {
         const date = getMonthDate(monthYear, dayIndex + 1)
-        return attendance[createAttendanceKey(student.id, date)] ?? '-'
-      })
+        return ATTENDANCE_SESSIONS.map(
+          (session) =>
+            attendance[createAttendanceKey(student.id, date, session)] ?? '-',
+        )
+      }).flat()
+      const sessionSummaryColumns = ATTENDANCE_SESSIONS.flatMap((session) =>
+        countColumns(getStudentSessionCounts(student.id, session)),
+      )
 
       return [
         index + 1,
         student.name,
         student.standard,
         ...dailyStatuses,
-        counts.present,
-        counts.absent,
-        percentage,
+        ...sessionSummaryColumns,
+        ...countColumns(getStudentCombinedCounts(student.id)),
       ]
     })
-    const totalPresent = filteredStudents.reduce(
-      (total, student) => total + (monthCountsByStudent[student.id]?.present ?? 0),
-      0,
+    const totalCountsBySession = Object.fromEntries(
+      ATTENDANCE_SESSIONS.map((session) => [
+        session,
+        calculateAttendanceCounts(
+          filteredStudents.flatMap((student) =>
+            Array.from({ length: daysInMonth }, (_, dayIndex) =>
+              attendance[
+                createAttendanceKey(
+                  student.id,
+                  getMonthDate(monthYear, dayIndex + 1),
+                  session,
+                )
+              ],
+            ),
+          ),
+        ),
+      ]),
     )
-    const totalAbsent = filteredStudents.reduce(
-      (total, student) => total + (monthCountsByStudent[student.id]?.absent ?? 0),
-      0,
+    const combinedTotalCounts = calculateAttendanceCounts(
+      ATTENDANCE_SESSIONS.flatMap((session) =>
+        filteredStudents.flatMap((student) =>
+          Array.from({ length: daysInMonth }, (_, dayIndex) =>
+            attendance[
+              createAttendanceKey(
+                student.id,
+                getMonthDate(monthYear, dayIndex + 1),
+                session,
+              )
+            ],
+          ),
+        ),
+      ),
     )
+    const dailyAttendedTotals = Array.from({ length: daysInMonth }, (_, dayIndex) =>
+      ATTENDANCE_SESSIONS.map((session) => {
+        const date = getMonthDate(monthYear, dayIndex + 1)
+        const counts = calculateAttendanceCounts(
+          filteredStudents.map(
+            (student) => attendance[createAttendanceKey(student.id, date, session)],
+          ),
+        )
+        return counts.totalP + counts.totalL
+      }),
+    ).flat()
+    const totalSummaryColumns = [
+      ...ATTENDANCE_SESSIONS.flatMap((session) => [
+        totalCountsBySession[session].totalP,
+        totalCountsBySession[session].totalA,
+        totalCountsBySession[session].totalL,
+        totalCountsBySession[session].totalS,
+        totalCountsBySession[session].totalH,
+        '',
+      ]),
+      combinedTotalCounts.totalP,
+      combinedTotalCounts.totalA,
+      combinedTotalCounts.totalL,
+      combinedTotalCounts.totalS,
+      combinedTotalCounts.totalH,
+      '',
+    ]
     const standardLabel = standardFilter === 'All' ? 'All Standards' : standardFilter
 
-    downloadCsv({
-      filename: `Young_Scholars_Attendance_${monthYear}_${sanitizeFilenamePart(standardLabel)}.csv`,
-      headers: [
-        'S.No',
-        'Student Name',
-        'Standard',
-        ...dayHeaders,
-        'Total Present',
-        'Total Absent',
-        'Attendance %',
+    const filename =
+      `Young_Scholars_Attendance_${monthYear}_Both_Sessions_${sanitizeFilenamePart(standardLabel)}.csv`
+    const headers = [
+      'S.No',
+      'Student Name',
+      'Standard',
+      ...dayHeaders.flat(),
+      ...ATTENDANCE_SESSIONS.flatMap((session) => [
+        `${session} Total Present`,
+        `${session} Total Absent`,
+        `${session} Total Latecomer`,
+        `${session} Total Sunday`,
+        `${session} Total Holiday`,
+        `${session} Attendance %`,
+      ]),
+      'Combined Total Present',
+      'Combined Total Absent',
+      'Combined Total Latecomer',
+      'Combined Total Sunday',
+      'Combined Total Holiday',
+      'Combined Attendance %',
+    ]
+    const footerRows = [
+      [
+        '',
+        'Daily Attended Total (P + L; Morning, Evening)',
+        '',
+        ...dailyAttendedTotals,
+        ...totalSummaryColumns,
       ],
+    ]
+    const csvContent = createCsvContent({
+      headers,
       rows,
-      footerRows: [
-        ['', 'Daily Present Total', '', ...dailyPresentCounts, totalPresent, totalAbsent, ''],
-      ],
+      footerRows,
     })
-    toast.success(`Attendance report downloaded for ${monthLabel} (${standardLabel})`)
+
+    return { filename, csvContent, monthYear, standardLabel }
+  }
+
+  const exportAttendance = () => {
+    const report = buildAttendanceCsv()
+    if (!report) return
+
+    downloadCsvContent(report)
+    toast.success(
+      `Attendance report for both sessions downloaded for ${monthLabel} (${report.standardLabel})`,
+    )
+  }
+
+  const saveAttendanceToDrive = async () => {
+    if (isSavingToDrive) return
+    const report = buildAttendanceCsv()
+    if (!report) return
+
+    setIsSavingToDrive(true)
+    try {
+      await saveCsvToGoogleDrive(report)
+      toast.success(
+        `Attendance report saved to Google Drive for ${monthLabel} (${report.standardLabel}).`,
+      )
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : 'Unable to save the attendance report to Google Drive.',
+      )
+    } finally {
+      setIsSavingToDrive(false)
+    }
   }
 
   const copyReport = async () => {
@@ -670,12 +958,21 @@ function AttendancePage() {
           <button
             type="button"
             onClick={() => setIsWhatsAppModalOpen(true)}
+            aria-label="Open WhatsApp report for Morning and Evening sessions"
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600"
           >
             <MessageCircle aria-hidden="true" size={17} />
             WhatsApp Report
-            <span className="rounded-full bg-white/15 px-2 py-0.5 text-[11px] font-semibold">
-              Today · {todaySummary.present}P / {todaySummary.absent}A
+            <span
+              title={ATTENDANCE_SESSIONS.map((session) => {
+                const summary = todaySummariesBySession[session]
+                const counts = summary.counts
+                return `${session}: ${counts.totalP} Present, ${counts.totalL} Latecomer, ${counts.totalA} Absent, ${counts.totalS} Sunday, ${counts.totalH} Holiday, ${summary.unmarked.length} Unmarked`
+              }).join(' · ')}
+              className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold sm:text-[11px]"
+            >
+              Today · M {todaySummariesBySession.Morning.counts.totalP + todaySummariesBySession.Morning.counts.totalL}
+              {' / '}E {todaySummariesBySession.Evening.counts.totalP + todaySummariesBySession.Evening.counts.totalL}
             </span>
           </button>
           <button
@@ -686,6 +983,19 @@ function AttendancePage() {
           >
             <Download aria-hidden="true" size={16} />
             Export Excel / CSV
+          </button>
+          <button
+            type="button"
+            onClick={saveAttendanceToDrive}
+            disabled={loading || filteredStudents.length === 0 || isSavingToDrive}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-xs font-semibold text-emerald-800 shadow-sm transition hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
+          >
+            {isSavingToDrive ? (
+              <LoaderCircle aria-hidden="true" size={16} className="animate-spin" />
+            ) : (
+              <CloudUpload aria-hidden="true" size={16} />
+            )}
+            {isSavingToDrive ? 'Saving…' : 'Save to Google Drive'}
           </button>
         </div>
       </header>
@@ -760,6 +1070,36 @@ function AttendancePage() {
           </label>
         </div>
 
+        <div className="flex flex-col gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:items-center sm:gap-4">
+          <span className="shrink-0 text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Attendance session
+          </span>
+          <div
+            role="group"
+            aria-label="Attendance session"
+            className="flex w-full rounded-xl bg-slate-100 p-1 sm:w-auto"
+          >
+            {ATTENDANCE_SESSIONS.map((session) => (
+              <button
+                key={session}
+                type="button"
+                aria-pressed={selectedSession === session}
+                onClick={() => setSelectedSession(session)}
+                className={`flex-1 rounded-lg px-4 py-2 text-sm font-semibold transition sm:flex-none ${
+                  selectedSession === session
+                    ? 'bg-white text-indigo-700 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {session}
+              </button>
+            ))}
+          </div>
+          <span className="text-xs text-slate-500">
+            Daily marking, monthly sheet, and bulk actions use this session. Reports and exports include both.
+          </span>
+        </div>
+
         <div className="flex flex-col gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:items-end sm:justify-between">
           <label className="block w-full sm:max-w-xs">
             <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -810,17 +1150,34 @@ function AttendancePage() {
               </div>
             )}
             {canEdit && (
-              <button
-                type="button"
-                onClick={() => void markAllPresent()}
-                disabled={bulkSaving || filteredStudents.length === 0}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {bulkSaving && (
-                  <LoaderCircle aria-hidden="true" size={16} className="animate-spin" />
-                )}
-                Mark All Present
-              </button>
+              <div className="flex items-center gap-2">
+                <label className="sr-only" htmlFor="attendance-bulk-action">
+                  Bulk attendance action
+                </label>
+                <select
+                  id="attendance-bulk-action"
+                  value={bulkAction}
+                  onChange={(event) => setBulkAction(event.target.value)}
+                  disabled={bulkSaving}
+                  className="min-w-0 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-700 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100 disabled:opacity-60"
+                >
+                  <option value="P">Mark All Present</option>
+                  <option value="S">Mark All Sunday</option>
+                  <option value="H">Mark All Holiday</option>
+                  <option value="clear">Clear Day</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => void openBulkActionConfirm()}
+                  disabled={bulkSaving || filteredStudents.length === 0}
+                  className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {bulkSaving && (
+                    <LoaderCircle aria-hidden="true" size={16} className="animate-spin" />
+                  )}
+                  Apply
+                </button>
+              </div>
             )}
           </div>
         </div>
@@ -844,6 +1201,25 @@ function AttendancePage() {
         </div>
       )}
 
+      <div
+        role="group"
+        aria-label="Attendance status legend"
+        className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm"
+      >
+        <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
+          Status legend
+        </span>
+        {ATTENDANCE_STATUSES.map((status) => (
+          <span
+            key={status.code}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${status.softClassName}`}
+          >
+            <span className="font-bold">{status.code}</span>
+            <span>{status.label}</span>
+          </span>
+        ))}
+      </div>
+
       {viewMode === 'daily' ? (
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <div className="border-b border-slate-200 px-4 py-4 sm:px-5">
@@ -851,7 +1227,7 @@ function AttendancePage() {
               <div>
                 <h3 className="font-semibold text-slate-900">Daily Quick-Mark</h3>
                 <p className="mt-1 text-xs text-slate-500">
-                  {formatReportDate(selectedDate)} · {filteredStudents.length} student{filteredStudents.length === 1 ? '' : 's'}
+                  {selectedSession} session · {formatReportDate(selectedDate)} · {filteredStudents.length} student{filteredStudents.length === 1 ? '' : 's'}
                 </p>
               </div>
               <p className="text-sm font-semibold text-slate-700">
@@ -888,7 +1264,7 @@ function AttendancePage() {
           ) : !errorMessage ? (
             <div className="divide-y divide-slate-100">
               {filteredStudents.map((student) => {
-                const key = createAttendanceKey(student.id, selectedDate)
+                const key = createAttendanceKey(student.id, selectedDate, selectedSession)
                 const status = attendance[key] ?? ''
                 const isPending = pendingCells.has(key)
                 return (
@@ -907,32 +1283,31 @@ function AttendancePage() {
                         </span>
                       </div>
                     </div>
-                    <div className="grid grid-cols-2 gap-2 sm:w-56">
-                      {['P', 'A'].map((value) => {
-                        const selected = status === value
-                        const isPresent = value === 'P'
+                    <div className="grid grid-cols-5 gap-1.5 sm:w-60">
+                      {ATTENDANCE_STATUSES.map((statusOption) => {
+                        const selected = status === statusOption.code
                         return (
                           <button
-                            key={value}
+                            key={statusOption.code}
                             type="button"
                             disabled={!canEdit || isPending || bulkSaving}
                             aria-pressed={selected}
-                            aria-label={`${isPresent ? 'Present' : 'Absent'}: ${student.name}`}
-                            onClick={() => void selectCellStatus(student.id, selectedDate, value)}
-                            className={`inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border px-4 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-default disabled:opacity-60 ${
+                            aria-label={`${statusOption.label} (${statusOption.code}): ${student.name}`}
+                            title={`${statusOption.label} (${statusOption.code})`}
+                            onClick={() =>
+                              void selectCellStatus(student.id, selectedDate, statusOption.code)
+                            }
+                            className={`inline-flex min-h-11 items-center justify-center gap-1 rounded-xl border text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-default disabled:opacity-60 ${
                               selected
-                                ? isPresent
-                                  ? 'border-emerald-600 bg-emerald-600 text-white'
-                                  : 'border-rose-600 bg-rose-600 text-white'
-                                : isPresent
-                                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                                  : 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                                ? statusOption.activeClassName
+                                : statusOption.softClassName
                             }`}
                           >
                             {isPending && selected ? (
                               <LoaderCircle aria-hidden="true" size={16} className="animate-spin" />
-                            ) : null}
-                            {isPresent ? 'Present (P)' : 'Absent (A)'}
+                            ) : (
+                              statusOption.code
+                            )}
                           </button>
                         )
                       })}
@@ -949,17 +1324,59 @@ function AttendancePage() {
             <div>
               <h3 className="font-semibold text-slate-900">Monthly attendance sheet</h3>
               <p className="mt-1 text-xs text-slate-500">
-                {monthLabel} · {filteredStudents.length} student{filteredStudents.length === 1 ? '' : 's'}
+                {selectedSession} session · {monthLabel} · {filteredStudents.length} student{filteredStudents.length === 1 ? '' : 's'}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
-              <div className="flex items-center gap-2 text-xs text-slate-500">
-                <span className="inline-flex items-center gap-1">
-                  <span className="size-2.5 rounded-sm bg-emerald-500" /> Present
+              <div
+                role="group"
+                aria-label="Monthly attendance quick brush"
+                className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1"
+              >
+                <span className="px-2 text-[11px] font-semibold text-slate-500">
+                  Quick Brush
                 </span>
-                <span className="inline-flex items-center gap-1">
-                  <span className="size-2.5 rounded-sm bg-rose-500" /> Absent
-                </span>
+                <button
+                  type="button"
+                  aria-pressed={quickBrush === 'cycle'}
+                  onClick={() => setQuickBrush('cycle')}
+                  className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+                    quickBrush === 'cycle'
+                      ? 'bg-white text-indigo-700 shadow-sm'
+                      : 'text-slate-600 hover:bg-white/70'
+                  }`}
+                >
+                  Click to Cycle
+                </button>
+                {ATTENDANCE_STATUSES.map((statusOption) => (
+                  <button
+                    key={statusOption.code}
+                    type="button"
+                    title={`Use ${statusOption.label} brush`}
+                    aria-label={`Use ${statusOption.label} brush`}
+                    aria-pressed={quickBrush === statusOption.code}
+                    onClick={() => setQuickBrush(statusOption.code)}
+                    className={`min-w-8 rounded-lg px-2 py-1.5 text-xs font-bold transition ${
+                      quickBrush === statusOption.code
+                        ? statusOption.activeClassName
+                        : statusOption.softClassName
+                    }`}
+                  >
+                    {statusOption.code}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  aria-pressed={quickBrush === 'clear'}
+                  onClick={() => setQuickBrush('clear')}
+                  className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+                    quickBrush === 'clear'
+                      ? 'bg-slate-700 text-white shadow-sm'
+                      : 'bg-white text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  Clear
+                </button>
               </div>
               {monthYear === getCurrentMonth() && (
                 <button
@@ -974,7 +1391,11 @@ function AttendancePage() {
           </div>
 
           {loading ? (
-            <Skeleton variant="table" rows={7} columns={Math.min(daysInMonth, 14) + 3} />
+            <Skeleton
+              variant="table"
+              rows={7}
+              columns={Math.min(daysInMonth * ATTENDANCE_SESSIONS.length, 20) + 5}
+            />
           ) : !errorMessage && filteredStudents.length === 0 ? (
             <div className="flex min-h-56 flex-col items-center justify-center px-5 text-center">
               <h4 className="font-semibold text-slate-900">No students found</h4>
@@ -1026,21 +1447,37 @@ function AttendancePage() {
                     })}
                     <th
                       scope="col"
-                      className="sticky right-20 z-40 w-20 min-w-20 border-b border-l border-slate-200 bg-slate-50 px-2 py-3 font-semibold text-emerald-700 shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.3)]"
+                      title="Total Present"
+                      className="sticky right-44 z-40 w-12 min-w-12 border-b border-l border-slate-200 bg-slate-50 px-1 py-3 font-semibold text-emerald-700 shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.3)]"
                     >
-                      Total P
+                      P
                     </th>
                     <th
                       scope="col"
-                      className="sticky right-0 z-40 w-20 min-w-20 border-b border-l border-slate-200 bg-slate-50 px-2 py-3 font-semibold text-rose-700 shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.3)]"
+                      title="Total Absent"
+                      className="sticky right-32 z-40 w-12 min-w-12 border-b border-l border-slate-200 bg-slate-50 px-1 py-3 font-semibold text-rose-700 shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.3)]"
                     >
-                      Total A
+                      A
+                    </th>
+                    <th
+                      scope="col"
+                      title="Total Latecomer"
+                      className="sticky right-20 z-40 w-12 min-w-12 border-b border-l border-slate-200 bg-slate-50 px-1 py-3 font-semibold text-amber-700 shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.3)]"
+                    >
+                      L
+                    </th>
+                    <th
+                      scope="col"
+                      className="sticky right-0 z-40 w-20 min-w-20 border-b border-l border-slate-200 bg-slate-50 px-1 py-3 font-semibold text-slate-700 shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.3)]"
+                    >
+                      Att. %
                     </th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredStudents.map((student) => {
-                    const counts = monthCountsByStudent[student.id] ?? { present: 0, absent: 0 }
+                    const counts =
+                      monthCountsByStudent[student.id] ?? calculateAttendanceCounts()
                     return (
                       <tr key={student.id} className="group">
                         <th
@@ -1056,7 +1493,7 @@ function AttendancePage() {
                         </th>
                         {Array.from({ length: daysInMonth }, (_, index) => {
                           const date = getMonthDate(monthYear, index + 1)
-                          const key = createAttendanceKey(student.id, date)
+                          const key = createAttendanceKey(student.id, date, selectedSession)
                           const status = attendance[key] ?? ''
                           const weekday = new Date(
                             Number(monthYear.slice(0, 4)),
@@ -1066,12 +1503,10 @@ function AttendancePage() {
                           const isToday = date === today
                           const isWeekend = weekday === 0 || weekday === 6
                           const isPending = pendingCells.has(key)
+                          const statusOption = ATTENDANCE_STATUS_BY_CODE[status]
                           const statusStyle =
-                            status === 'P'
-                              ? 'border-emerald-200 bg-emerald-100 text-emerald-700 hover:bg-emerald-200'
-                              : status === 'A'
-                                ? 'border-rose-200 bg-rose-100 text-rose-700 hover:bg-rose-200'
-                                : 'border-dashed border-slate-200 bg-white text-slate-300 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-500'
+                            statusOption?.cellClassName ??
+                            'border-dashed border-slate-200 bg-white text-slate-300 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-500'
                           return (
                             <td
                               key={date}
@@ -1086,8 +1521,9 @@ function AttendancePage() {
                               <button
                                 type="button"
                                 disabled={!canEdit || isPending || bulkSaving}
-                                onClick={() => void cycleCell(student.id, date)}
-                                aria-label={`${student.name}, ${date}: ${status || 'unmarked'}`}
+                                onClick={() => void handleMonthlyCellClick(student.id, date)}
+                                title={`${statusOption?.label ?? 'Unmarked'}${quickBrush === 'cycle' ? ' · Click to cycle' : ` · Brush: ${quickBrush === 'clear' ? 'Clear' : ATTENDANCE_STATUS_BY_CODE[quickBrush]?.label}`}`}
+                                aria-label={`${student.name}, ${date}: ${statusOption?.label ?? 'unmarked'}`}
                                 className={`mx-auto flex size-8 items-center justify-center rounded-lg border text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-indigo-600 disabled:cursor-default ${statusStyle} ${
                                   isPending ? 'animate-pulse' : ''
                                 } ${!canEdit && !status ? 'opacity-60' : ''}`}
@@ -1097,14 +1533,28 @@ function AttendancePage() {
                             </td>
                           )
                         })}
-                        <td className="sticky right-20 z-10 border-b border-l border-slate-100 bg-white px-2 py-2 shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.22)] group-hover:bg-slate-50">
-                          <span className="inline-flex min-w-8 justify-center rounded-full bg-emerald-100 px-2 py-1 font-bold text-emerald-700">
-                            {counts.present}
+                        <td className="sticky right-44 z-10 border-b border-l border-slate-100 bg-white px-1 py-2 shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.22)] group-hover:bg-slate-50">
+                          <span className="inline-flex min-w-7 justify-center rounded-full bg-emerald-100 px-1.5 py-1 font-bold text-emerald-700">
+                            {counts.totalP}
                           </span>
                         </td>
-                        <td className="sticky right-0 z-10 border-b border-l border-slate-100 bg-white px-2 py-2 shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.22)] group-hover:bg-slate-50">
-                          <span className="inline-flex min-w-8 justify-center rounded-full bg-rose-100 px-2 py-1 font-bold text-rose-700">
-                            {counts.absent}
+                        <td className="sticky right-32 z-10 border-b border-l border-slate-100 bg-white px-1 py-2 shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.22)] group-hover:bg-slate-50">
+                          <span className="inline-flex min-w-7 justify-center rounded-full bg-rose-100 px-1.5 py-1 font-bold text-rose-700">
+                            {counts.totalA}
+                          </span>
+                        </td>
+                        <td className="sticky right-20 z-10 border-b border-l border-slate-100 bg-white px-1 py-2 shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.22)] group-hover:bg-slate-50">
+                          <span className="inline-flex min-w-7 justify-center rounded-full bg-amber-100 px-1.5 py-1 font-bold text-amber-700">
+                            {counts.totalL}
+                          </span>
+                        </td>
+                        <td
+                          title={`Sunday: ${counts.totalS} · Holiday: ${counts.totalH}`}
+                          aria-label={`Attendance ${counts.attendancePercentage.toFixed(1)}%; Sunday ${counts.totalS}; Holiday ${counts.totalH}`}
+                          className="sticky right-0 z-10 border-b border-l border-slate-100 bg-white px-1 py-2 shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.22)] group-hover:bg-slate-50"
+                        >
+                          <span className="inline-flex min-w-14 justify-center rounded-full bg-slate-100 px-1.5 py-1 font-bold text-slate-700">
+                            {counts.attendancePercentage.toFixed(1)}%
                           </span>
                         </td>
                       </tr>
@@ -1117,9 +1567,9 @@ function AttendancePage() {
                       scope="row"
                       className="sticky bottom-0 left-0 z-20 border-t border-r border-slate-200 bg-slate-50 px-4 py-3 text-left font-semibold text-slate-700 shadow-[4px_0_8px_-6px_rgba(15,23,42,0.3)]"
                     >
-                      Present count
+                      Daily attended (P + L)
                     </th>
-                    {dailyPresentCounts.map((count, index) => {
+                    {dailyAttendanceSummaries.map((daySummary, index) => {
                       const date = getMonthDate(monthYear, index + 1)
                       const weekday = new Date(
                         Number(monthYear.slice(0, 4)),
@@ -1131,7 +1581,7 @@ function AttendancePage() {
                       return (
                         <td
                           key={date}
-                          className={`sticky bottom-0 z-10 border-t border-slate-200 px-1 py-3 font-bold text-emerald-700 ${
+                          className={`sticky bottom-0 z-10 border-t border-slate-200 px-1 py-3 font-bold ${
                             isToday
                               ? 'border-x border-indigo-200 bg-indigo-50'
                               : isWeekend
@@ -1139,10 +1589,24 @@ function AttendancePage() {
                                 : 'bg-slate-50'
                           }`}
                         >
-                          {count}
+                          <span
+                            className={
+                              daySummary.dayIndicator === 'S'
+                                ? 'text-sky-700'
+                                : daySummary.dayIndicator === 'H'
+                                  ? 'text-violet-700'
+                                  : daySummary.dayIndicator
+                                    ? 'text-slate-700'
+                                    : 'text-emerald-700'
+                            }
+                          >
+                            {daySummary.dayIndicator || daySummary.attended}
+                          </span>
                         </td>
                       )
                     })}
+                    <td className="sticky bottom-0 right-44 z-20 border-t border-l border-slate-200 bg-slate-50 shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.3)]" />
+                    <td className="sticky bottom-0 right-32 z-20 border-t border-l border-slate-200 bg-slate-50 shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.3)]" />
                     <td className="sticky bottom-0 right-20 z-20 border-t border-l border-slate-200 bg-slate-50 shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.3)]" />
                     <td className="sticky bottom-0 right-0 z-20 border-t border-l border-slate-200 bg-slate-50 shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.3)]" />
                   </tr>
@@ -1176,7 +1640,7 @@ function AttendancePage() {
                     WhatsApp Daily Report
                   </h2>
                   <p className="mt-1 text-sm text-slate-500">
-                    Preview for {formatReportDate(selectedDate)} · {standardFilter === 'All' ? 'All Standards' : standardFilter}
+                    Morning &amp; Evening · {formatReportDate(selectedDate)} · {standardFilter === 'All' ? 'All Standards' : standardFilter}
                   </p>
                 </div>
               </div>
@@ -1188,6 +1652,68 @@ function AttendancePage() {
               >
                 <X aria-hidden="true" size={19} />
               </button>
+            </div>
+            <div className="mt-4 space-y-3" aria-label="Attendance report totals">
+              <div className="grid gap-2 sm:grid-cols-2">
+                {ATTENDANCE_SESSIONS.map((session) => {
+                  const summary = reportSummariesBySession[session]
+                  return (
+                    <div
+                      key={session}
+                      className="rounded-xl border border-slate-200 bg-slate-50/70 p-3"
+                    >
+                      <p className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-600">
+                        {session} Session
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {ATTENDANCE_STATUSES.map((statusOption) => {
+                          const count = summary.counts[`total${statusOption.code}`]
+                          if (
+                            (statusOption.code === 'S' || statusOption.code === 'H') &&
+                            count === 0
+                          ) {
+                            return null
+                          }
+                          return (
+                            <span
+                              key={statusOption.code}
+                              className={`inline-flex rounded-full border px-2 py-1 text-[11px] font-semibold ${statusOption.softClassName}`}
+                            >
+                              {statusOption.code} {count}
+                            </span>
+                          )
+                        })}
+                        <span className="inline-flex rounded-full border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600">
+                          Unmarked {summary.unmarked.length}
+                        </span>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-indigo-100 bg-indigo-50/70 p-3">
+                <span className="mr-1 text-xs font-bold text-indigo-800">Combined marks</span>
+                {ATTENDANCE_STATUSES.map((statusOption) => {
+                  const count = reportCombinedCounts[`total${statusOption.code}`]
+                  if (
+                    (statusOption.code === 'S' || statusOption.code === 'H') &&
+                    count === 0
+                  ) {
+                    return null
+                  }
+                  return (
+                    <span
+                      key={statusOption.code}
+                      className={`inline-flex rounded-full border px-2 py-1 text-[11px] font-semibold ${statusOption.softClassName}`}
+                    >
+                      {statusOption.code} {count}
+                    </span>
+                  )
+                })}
+                <span className="inline-flex rounded-full border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600">
+                  Unmarked {reportCombinedCounts.unmarked}
+                </span>
+              </div>
             </div>
             <label className="mt-5 block">
               <span className="mb-1.5 block text-sm font-semibold text-slate-700">
@@ -1244,13 +1770,21 @@ function AttendancePage() {
 
       <ConfirmModal
         isOpen={isBulkConfirmOpen}
-        title="Mark all filtered students present?"
-        message={`This will mark ${filteredStudents.length} student${filteredStudents.length === 1 ? '' : 's'} as present for ${formatReportDate(selectedDate)}. Any existing marks for these students on that date will be replaced.`}
-        confirmText="Mark All Present"
+        title={
+          bulkAction === 'clear'
+            ? 'Clear marks for the filtered students?'
+            : `${BULK_ACTION_LABELS[bulkAction]}?`
+        }
+        message={
+          bulkAction === 'clear'
+            ? `This will delete ${selectedSession.toLowerCase()} attendance marks for ${filteredStudents.length} filtered student${filteredStudents.length === 1 ? '' : 's'} on ${formatReportDate(selectedDate)}.`
+            : `This will mark ${filteredStudents.length} filtered student${filteredStudents.length === 1 ? '' : 's'} as ${ATTENDANCE_STATUS_BY_CODE[bulkAction]?.label?.toLowerCase()} for the ${selectedSession.toLowerCase()} session on ${formatReportDate(selectedDate)}. Any existing marks in that session will be replaced.`
+        }
+        confirmText={BULK_ACTION_LABELS[bulkAction]}
         cancelText="Cancel"
-        variant="primary"
+        variant={bulkAction === 'clear' ? 'danger' : 'primary'}
         loading={bulkSaving}
-        onConfirm={() => void confirmMarkAllPresent()}
+        onConfirm={() => void confirmBulkAction()}
         onCancel={() => setIsBulkConfirmOpen(false)}
       />
     </div>

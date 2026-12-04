@@ -14,14 +14,17 @@ function escapeCsvCell(value) {
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
 }
 
-export function downloadCsv({ filename, headers, rows, footerRows = [] }) {
+export function createCsvContent({ headers, rows, footerRows = [] }) {
   const csvRows = [headers, ...rows]
   if (footerRows.length) {
     csvRows.push([], ...footerRows)
   }
 
-  const csv = `\uFEFF${csvRows.map((row) => row.map(escapeCsvCell).join(',')).join('\r\n')}`
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+  return `\uFEFF${csvRows.map((row) => row.map(escapeCsvCell).join(',')).join('\r\n')}`
+}
+
+export function downloadCsvContent({ filename, csvContent }) {
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
   const objectUrl = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = objectUrl
@@ -30,6 +33,11 @@ export function downloadCsv({ filename, headers, rows, footerRows = [] }) {
   link.click()
   link.remove()
   window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
+}
+
+export function downloadCsv({ filename, headers, rows, footerRows = [] }) {
+  const csvContent = createCsvContent({ headers, rows, footerRows })
+  downloadCsvContent({ filename, csvContent })
 }
 
 export function sanitizeFilenamePart(value) {

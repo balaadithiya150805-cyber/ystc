@@ -1,15 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
-  FileSpreadsheet,
   Info,
   LoaderCircle,
-  RefreshCw,
   ShieldCheck,
   Trash2,
   X,
 } from 'lucide-react'
 import ConfirmModal from '../components/ConfirmModal.jsx'
-import { syncAllRecordsToGoogleSheets } from '../lib/googleSheetsSync.js'
 import { supabase } from '../lib/supabase.js'
 import { useAuth } from '../context/useAuth.js'
 import { useToast } from '../context/ToastContext.jsx'
@@ -90,8 +87,6 @@ function AdminPage() {
   const [updatingId, setUpdatingId] = useState(null)
   const [removingId, setRemovingId] = useState(null)
   const [staffToRemove, setStaffToRemove] = useState(null)
-  const [isSheetSyncConfirmOpen, setIsSheetSyncConfirmOpen] = useState(false)
-  const [isSheetSyncing, setIsSheetSyncing] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
 
   const loadProfiles = useCallback(async () => {
@@ -221,25 +216,6 @@ function AdminPage() {
       toast.error(message)
     } finally {
       setRemovingId(null)
-    }
-  }
-
-  const syncExistingRecords = async () => {
-    if (!isAdmin || isSheetSyncing) return
-
-    setIsSheetSyncing(true)
-    try {
-      const result = await syncAllRecordsToGoogleSheets()
-      setIsSheetSyncConfirmOpen(false)
-      toast.success(
-        `Google Sheets history sync complete. ${result.recordsSynced ?? 0} records synced.`,
-      )
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Unable to sync historical records.'
-      toast.error(message)
-    } finally {
-      setIsSheetSyncing(false)
     }
   }
 
@@ -462,33 +438,6 @@ function AdminPage() {
         </div>
       </aside>
 
-      <section className="flex flex-col gap-4 rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:p-5">
-        <div className="flex gap-3">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
-            <FileSpreadsheet aria-hidden="true" size={19} />
-          </span>
-          <div>
-            <h3 className="text-sm font-semibold text-slate-900">Google Sheets history</h3>
-            <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">
-              New student, attendance, and fee changes sync automatically. Run this once to copy existing history from Supabase into the Records tab.
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          disabled={isSheetSyncing}
-          onClick={() => setIsSheetSyncConfirmOpen(true)}
-          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          {isSheetSyncing ? (
-            <LoaderCircle aria-hidden="true" className="animate-spin" size={16} />
-          ) : (
-            <RefreshCw aria-hidden="true" size={16} />
-          )}
-          Sync Existing History
-        </button>
-      </section>
-
       <ConfirmModal
         isOpen={Boolean(staffToRemove)}
         title="Remove this staff account?"
@@ -503,17 +452,6 @@ function AdminPage() {
         loading={staffToRemove ? removingId === staffToRemove.id : false}
         onConfirm={() => void removeStaff()}
         onCancel={() => setStaffToRemove(null)}
-      />
-      <ConfirmModal
-        isOpen={isSheetSyncConfirmOpen}
-        title="Sync existing history to Google Sheets?"
-        message="This replaces the contents of the Records tab with the current students, attendance, and fees from Supabase. Use a dedicated Records tab; Supabase data will not be changed."
-        confirmText="Sync History"
-        cancelText="Cancel"
-        variant="primary"
-        loading={isSheetSyncing}
-        onConfirm={() => void syncExistingRecords()}
-        onCancel={() => setIsSheetSyncConfirmOpen(false)}
       />
     </div>
   )

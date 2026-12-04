@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
   Check,
+  CloudUpload,
   Download,
   IndianRupee,
   LoaderCircle,
@@ -15,12 +16,13 @@ import Skeleton from '../components/Skeleton.jsx'
 import { STANDARDS } from '../constants/standards.js'
 import { useToast } from '../context/ToastContext.jsx'
 import { useAuth } from '../context/useAuth.js'
-import {
-  notifyGoogleSheetsSyncFailure,
-  syncRecordsToGoogleSheets,
-} from '../lib/googleSheetsSync.js'
+import { saveCsvToGoogleDrive } from '../lib/saveCsvToGoogleDrive.js'
 import { supabase } from '../lib/supabase.js'
-import { downloadCsv, sanitizeFilenamePart } from '../utils/exportCsv.js'
+import {
+  createCsvContent,
+  downloadCsvContent,
+  sanitizeFilenamePart,
+} from '../utils/exportCsv.js'
 
 function getCurrentMonth() {
   const now = new Date()
@@ -194,6 +196,7 @@ function StudentsFeesPage() {
   const [newStudentName, setNewStudentName] = useState('')
   const [newStudentStandard, setNewStudentStandard] = useState(STANDARDS[0])
   const [isAddingStudent, setIsAddingStudent] = useState(false)
+  const [isSavingToDrive, setIsSavingToDrive] = useState(false)
   const addStudentInputRef = useRef(null)
 
   useEffect(() => {
@@ -390,12 +393,6 @@ function StudentsFeesPage() {
     })
   }
 
-  const syncSavedRecords = (records, recordLabel) => {
-    void syncRecordsToGoogleSheets(records).catch((error) =>
-      notifyGoogleSheetsSyncFailure(toast, recordLabel, error),
-    )
-  }
-
   const saveFee = async (student) => {
     if (!canEdit || !supabase || busyStudentIds.has(student.id)) return
     if (!user?.id) {
@@ -442,10 +439,6 @@ function StudentsFeesPage() {
         delete nextDrafts[student.id]
         return nextDrafts
       })
-      syncSavedRecords(
-        [{ recordType: 'fee', studentId: student.id, monthYear }],
-        'Fee record',
-      )
       toast.success(`${student.name}'s fee record saved.`)
     } catch (error) {
       const message =
@@ -472,15 +465,12 @@ function StudentsFeesPage() {
     setErrorMessage('')
 
     try {
-      const { data, error } = await supabase
+      const { error } = await supabase
         .from('students')
         .insert({ name, standard: newStudentStandard, is_active: true })
-        .select('id')
-        .single()
 
       if (error) throw error
 
-      syncSavedRecords([{ recordType: 'student', studentId: data.id }], 'Student record')
       setIsAddModalOpen(false)
       setNewStudentName('')
       setNewStudentStandard(STANDARDS[0])
@@ -523,7 +513,6 @@ function StudentsFeesPage() {
       if (error) throw error
       if (!data) throw new Error('No student was updated. Refresh the list and try again.')
 
-      syncSavedRecords([{ recordType: 'student', studentId: data.id }], 'Student record')
       if (showRemoved) {
         setStudents((currentStudents) =>
           currentStudents.map((currentStudent) =>
@@ -567,7 +556,7 @@ function StudentsFeesPage() {
     setMonthYear(nextMonth)
   }
 
-  const exportFeeRecords = () => {
+  const buildFeeCsv = () => {
     if (loading || filteredStudents.length === 0) return
 
     const standardLabel = standardFilter === 'All' ? 'All Standards' : standardFilter
@@ -607,17 +596,51 @@ function StudentsFeesPage() {
       ...(includeStudentStatus ? [''] : []),
     ]
 
-    downloadCsv({
-      filename: `Young_Scholars_Fees_${monthYear}_${sanitizeFilenamePart(standardLabel)}.csv`,
+    const filename =
+      `Young_Scholars_Fees_${monthYear}_${sanitizeFilenamePart(standardLabel)}.csv`
+    const csvContent = createCsvContent({
       headers,
       rows,
       footerRows: [summaryRow],
     })
 
-    if (hasUnsavedEdits) {
+    return { filename, csvContent, hasUnsavedEdits, standardLabel }
+  }
+
+  const exportFeeRecords = () => {
+    const report = buildFeeCsv()
+    if (!report) return
+
+    downloadCsvContent(report)
+
+    if (report.hasUnsavedEdits) {
       toast.info('Exported saved fee records. Save pending edits to include them.')
     } else {
-      toast.success(`Fees report downloaded for ${selectedMonthLabel} (${standardLabel})`)
+      toast.success(
+        `Fees report downloaded for ${selectedMonthLabel} (${report.standardLabel})`,
+      )
+    }
+  }
+
+  const saveFeeRecordsToDrive = async () => {
+    if (isSavingToDrive) return
+    const report = buildFeeCsv()
+    if (!report) return
+
+    setIsSavingToDrive(true)
+    try {
+      await saveCsvToGoogleDrive({ monthYear, ...report })
+      toast.success(
+        report.hasUnsavedEdits
+          ? 'Fees report saved to Google Drive. Pending edits were not included.'
+          : `Fees report saved to Google Drive for ${selectedMonthLabel} (${report.standardLabel}).`,
+      )
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : 'Unable to save the fees report to Google Drive.',
+      )
+    } finally {
+      setIsSavingToDrive(false)
     }
   }
 
@@ -730,6 +753,19 @@ function StudentsFeesPage() {
           >
             <Download aria-hidden="true" size={16} />
             Export Excel / CSV
+          </button>
+          <button
+            type="button"
+            onClick={saveFeeRecordsToDrive}
+            disabled={loading || filteredStudents.length === 0 || isSavingToDrive}
+            className="inline-flex items-center justify-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-xs font-semibold text-emerald-800 shadow-sm transition hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
+          >
+            {isSavingToDrive ? (
+              <LoaderCircle aria-hidden="true" size={16} className="animate-spin" />
+            ) : (
+              <CloudUpload aria-hidden="true" size={16} />
+            )}
+            {isSavingToDrive ? 'Saving…' : 'Save to Google Drive'}
           </button>
 
           {canEdit && (

@@ -19,9 +19,10 @@ create table public.attendance (
   id uuid primary key default gen_random_uuid(),
   student_id uuid not null references public.students (id) on delete cascade,
   attendance_date date not null,
-  status text not null check (status in ('P', 'A')),
+  session text not null default 'Morning' check (session in ('Morning', 'Evening')),
+  status text not null check (status in ('P', 'A', 'L', 'S', 'H')),
   marked_by uuid references auth.users (id) on delete set null,
-  unique (student_id, attendance_date)
+  constraint attendance_student_date_session_key unique (student_id, attendance_date, session)
 );
 
 create table public.fees (

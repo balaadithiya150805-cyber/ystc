@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Eye, EyeOff, GraduationCap, LoaderCircle } from 'lucide-react'
+import { Eye, EyeOff, LoaderCircle } from 'lucide-react'
+import ThemeToggle from '../components/ThemeToggle.jsx'
 import { useAuth } from '../context/useAuth.js'
 
 function LoginPage() {
@@ -65,11 +66,12 @@ function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-50 via-white to-indigo-100/70 px-4 py-10">
+    <main className="relative flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-50 via-white to-indigo-100/70 px-4 py-10">
+      <ThemeToggle className="absolute right-4 top-4 sm:right-6 sm:top-6" />
       <section className="w-full max-w-md rounded-[2rem] border border-white/80 bg-white/95 p-6 shadow-2xl shadow-indigo-950/10 ring-1 ring-slate-200/70 backdrop-blur sm:p-9">
         <div className="mb-7 text-center">
-          <div className="mx-auto mb-5 flex size-14 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-lg shadow-indigo-200/80">
-            <GraduationCap aria-hidden="true" size={28} strokeWidth={2} />
+          <div className="ystc-logo-frame mx-auto mb-5 flex h-16 w-[4.75rem] items-center justify-center overflow-hidden rounded-2xl border border-slate-200 p-1 shadow-md shadow-blue-950/10">
+            <img src="/ystc-logo.png" alt="" aria-hidden="true" className="size-full object-contain" />
           </div>
           <h1 className="text-xl font-bold tracking-tight text-slate-950 sm:text-2xl">
             Young Scholars Tuition Center
