@@ -65,6 +65,21 @@ as $$
   );
 $$;
 
+create or replace function public.has_active_profile()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.profiles
+    where id = (select auth.uid())
+  );
+$$;
+grant execute on function public.has_active_profile() to authenticated;
+
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql
@@ -95,7 +110,7 @@ alter table public.fees enable row level security;
 create policy "Authenticated users can read profiles"
   on public.profiles for select
   to authenticated
-  using (true);
+  using (id = (select auth.uid()) or public.has_admin_access());
 
 create policy "Editors can insert profiles"
   on public.profiles for insert
@@ -111,15 +126,10 @@ create policy "Admins can update profiles"
   using (public.has_admin_access())
   with check (public.has_admin_access());
 
-create policy "Editors can delete profiles"
-  on public.profiles for delete
-  to authenticated
-  using (public.has_edit_access());
-
 create policy "Authenticated users can read students"
   on public.students for select
   to authenticated
-  using (true);
+  using (public.has_active_profile());
 
 create policy "Editors can insert students"
   on public.students for insert
@@ -140,7 +150,7 @@ create policy "Editors can delete students"
 create policy "Authenticated users can read attendance"
   on public.attendance for select
   to authenticated
-  using (true);
+  using (public.has_active_profile());
 
 create policy "Editors can insert attendance"
   on public.attendance for insert
@@ -161,7 +171,7 @@ create policy "Editors can delete attendance"
 create policy "Authenticated users can read fees"
   on public.fees for select
   to authenticated
-  using (true);
+  using (public.has_active_profile());
 
 create policy "Editors can insert fees"
   on public.fees for insert
@@ -180,7 +190,9 @@ create policy "Editors can delete fees"
   using (public.has_edit_access());
 
 grant usage on schema public to authenticated;
-grant select, insert, update, delete on public.profiles to authenticated;
+grant select, insert, update on public.profiles to authenticated;
+grant usage on schema public to service_role;
+grant select, delete on public.profiles to service_role;
 grant select, insert, update, delete on public.students to authenticated;
 grant select, insert, update, delete on public.attendance to authenticated;
 grant select, insert, update, delete on public.fees to authenticated;

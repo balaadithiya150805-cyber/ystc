@@ -9,8 +9,15 @@ import {
   UsersRound,
   X,
 } from 'lucide-react'
+import ConfirmModal from '../components/ConfirmModal.jsx'
+import Skeleton from '../components/Skeleton.jsx'
 import { STANDARDS } from '../constants/standards.js'
+import { useToast } from '../context/ToastContext.jsx'
 import { useAuth } from '../context/useAuth.js'
+import {
+  notifyGoogleSheetsSyncFailure,
+  syncRecordsToGoogleSheets,
+} from '../lib/googleSheetsSync.js'
 import { supabase } from '../lib/supabase.js'
 
 function getCurrentMonth() {
@@ -70,22 +77,32 @@ function FeeStatusBadge({ status }) {
 function FeeEditor({ values, onChange, disabled }) {
   return (
     <div className="grid gap-3 sm:grid-cols-3 md:min-w-[26rem] md:gap-2">
-      <label className="block">
-        <span className="sr-only">Fee status</span>
-        <select
-          value={values.status}
-          onChange={(event) => onChange('status', event.target.value)}
-          disabled={disabled}
-          className={`w-full rounded-lg border px-3 py-2 text-sm font-semibold outline-none focus:ring-4 focus:ring-indigo-100 disabled:bg-slate-50 ${
-            values.status === 'Paid'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-              : 'border-rose-200 bg-rose-50 text-rose-700'
-          }`}
-        >
-          <option value="Paid">Paid</option>
-          <option value="Not Paid">Not Paid</option>
-        </select>
-      </label>
+      <div role="group" aria-label="Fee status" className="flex items-center gap-1 rounded-xl bg-slate-100 p-1">
+        {['Paid', 'Not Paid'].map((status) => {
+          const isSelected = values.status === status
+          const isPaid = status === 'Paid'
+          return (
+            <button
+              key={status}
+              type="button"
+              disabled={disabled}
+              aria-pressed={isSelected}
+              onClick={() => {
+                if (!isSelected) onChange('status', status)
+              }}
+              className={`flex-1 rounded-lg px-2.5 py-2 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-1 disabled:cursor-not-allowed disabled:opacity-60 ${
+                isSelected
+                  ? isPaid
+                    ? 'bg-emerald-600 text-white shadow-sm'
+                    : 'bg-rose-600 text-white shadow-sm'
+                  : 'text-slate-600 hover:bg-white'
+              }`}
+            >
+              {status}
+            </button>
+          )
+        })}
+      </div>
 
       <label className="relative block">
         <span className="sr-only">Amount paid in rupees</span>
@@ -131,10 +148,10 @@ function FeeReadOnly({ values }) {
 
 function SummaryCard({ label, value, tone = 'slate', icon: Icon }) {
   const tones = {
-    slate: 'bg-slate-50 text-slate-700',
-    green: 'bg-emerald-50 text-emerald-700',
-    red: 'bg-rose-50 text-rose-700',
     indigo: 'bg-indigo-50 text-indigo-700',
+    emerald: 'bg-emerald-50 text-emerald-700',
+    rose: 'bg-rose-50 text-rose-700',
+    amber: 'bg-amber-50 text-amber-700',
   }
 
   return (
@@ -152,6 +169,7 @@ function SummaryCard({ label, value, tone = 'slate', icon: Icon }) {
 
 function StudentsFeesPage() {
   const { user, canEdit } = useAuth()
+  const { toast } = useToast()
   const [monthYear, setMonthYear] = useState(getCurrentMonth)
   const [standardFilter, setStandardFilter] = useState('All')
   const [searchText, setSearchText] = useState('')
@@ -159,18 +177,63 @@ function StudentsFeesPage() {
   const [students, setStudents] = useState([])
   const [fees, setFees] = useState([])
   const [draftFees, setDraftFees] = useState({})
+  const draftFeesRef = useRef(draftFees)
+  const monthYearRef = useRef(monthYear)
+  const followsCurrentPeriodRef = useRef(true)
+  const lastObservedDateRef = useRef(getToday())
   const [loading, setLoading] = useState(true)
   const [refreshVersion, setRefreshVersion] = useState(0)
   const [errorMessage, setErrorMessage] = useState('')
-  const [successMessage, setSuccessMessage] = useState('')
-  const [savedStudentId, setSavedStudentId] = useState(null)
   const [busyStudentIds, setBusyStudentIds] = useState(() => new Set())
+  const [savingStudentIds, setSavingStudentIds] = useState(() => new Set())
   const [isAddModalOpen, setIsAddModalOpen] = useState(false)
+  const [pendingRemoveStudent, setPendingRemoveStudent] = useState(null)
+  const [pendingRestoreStudent, setPendingRestoreStudent] = useState(null)
   const [newStudentName, setNewStudentName] = useState('')
   const [newStudentStandard, setNewStudentStandard] = useState(STANDARDS[0])
   const [isAddingStudent, setIsAddingStudent] = useState(false)
-  const successTimer = useRef(null)
-  const savedTimer = useRef(null)
+  const addStudentInputRef = useRef(null)
+
+  useEffect(() => {
+    draftFeesRef.current = draftFees
+  }, [draftFees])
+
+  useEffect(() => {
+    monthYearRef.current = monthYear
+  }, [monthYear])
+
+  useEffect(() => {
+    const syncCurrentMonth = () => {
+      const currentDate = getToday()
+      if (currentDate === lastObservedDateRef.current) return
+
+      const currentMonth = currentDate.slice(0, 7)
+      const needsMonthChange = currentMonth !== monthYearRef.current
+      if (
+        followsCurrentPeriodRef.current &&
+        needsMonthChange &&
+        Object.keys(draftFeesRef.current).length > 0
+      ) {
+        return
+      }
+
+      lastObservedDateRef.current = currentDate
+      if (!followsCurrentPeriodRef.current || !needsMonthChange) return
+
+      monthYearRef.current = currentMonth
+      setMonthYear(currentMonth)
+    }
+
+    const intervalId = window.setInterval(syncCurrentMonth, 60_000)
+    window.addEventListener('focus', syncCurrentMonth)
+    document.addEventListener('visibilitychange', syncCurrentMonth)
+
+    return () => {
+      window.clearInterval(intervalId)
+      window.removeEventListener('focus', syncCurrentMonth)
+      document.removeEventListener('visibilitychange', syncCurrentMonth)
+    }
+  }, [])
 
   useEffect(() => {
     let isCurrent = true
@@ -230,13 +293,16 @@ function StudentsFeesPage() {
     }
   }, [monthYear, showRemoved, refreshVersion])
 
-  useEffect(
-    () => () => {
-      if (successTimer.current) window.clearTimeout(successTimer.current)
-      if (savedTimer.current) window.clearTimeout(savedTimer.current)
-    },
-    [],
-  )
+  useEffect(() => {
+    if (!isAddModalOpen) return undefined
+
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape' && !isAddingStudent) setIsAddModalOpen(false)
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    addStudentInputRef.current?.focus()
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [isAddModalOpen, isAddingStudent])
 
   const feeByStudent = useMemo(
     () => new Map(fees.map((fee) => [fee.student_id, fee])),
@@ -269,6 +335,9 @@ function StudentsFeesPage() {
       { total: 0, paid: 0, notPaid: 0, amount: 0 },
     )
   }, [filteredStudents, feeByStudent])
+  const paidPercentage = summary.total
+    ? Math.round((summary.paid / summary.total) * 100)
+    : 0
 
   const getValuesForStudent = (studentId) =>
     draftFees[studentId] ?? getFeeValues(feeByStudent.get(studentId))
@@ -299,7 +368,6 @@ function StudentsFeesPage() {
       ...currentDrafts,
       [studentId]: nextValues,
     }))
-    setSuccessMessage('')
   }
 
   const setStudentBusy = (studentId, isBusy) => {
@@ -311,16 +379,19 @@ function StudentsFeesPage() {
     })
   }
 
-  const showSuccess = (message) => {
-    setSuccessMessage(message)
-    if (successTimer.current) window.clearTimeout(successTimer.current)
-    successTimer.current = window.setTimeout(() => setSuccessMessage(''), 3000)
+  const setStudentSaving = (studentId, isSaving) => {
+    setSavingStudentIds((currentIds) => {
+      const nextIds = new Set(currentIds)
+      if (isSaving) nextIds.add(studentId)
+      else nextIds.delete(studentId)
+      return nextIds
+    })
   }
 
-  const showSavedConfirmation = (studentId) => {
-    setSavedStudentId(studentId)
-    if (savedTimer.current) window.clearTimeout(savedTimer.current)
-    savedTimer.current = window.setTimeout(() => setSavedStudentId(null), 2200)
+  const syncSavedRecords = (records, recordLabel) => {
+    void syncRecordsToGoogleSheets(records).catch((error) =>
+      notifyGoogleSheetsSyncFailure(toast, recordLabel, error),
+    )
   }
 
   const saveFee = async (student) => {
@@ -338,8 +409,8 @@ function StudentsFeesPage() {
     }
 
     setStudentBusy(student.id, true)
+    setStudentSaving(student.id, true)
     setErrorMessage('')
-    setSuccessMessage('')
 
     try {
       const { data, error } = await supabase
@@ -369,13 +440,19 @@ function StudentsFeesPage() {
         delete nextDrafts[student.id]
         return nextDrafts
       })
-      showSavedConfirmation(student.id)
-    } catch (error) {
-      setErrorMessage(
-        error instanceof Error ? error.message : 'Unable to save this fee record.',
+      syncSavedRecords(
+        [{ recordType: 'fee', studentId: student.id, monthYear }],
+        'Fee record',
       )
+      toast.success(`${student.name}'s fee record saved.`)
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Unable to save this fee record.'
+      setErrorMessage(message)
+      toast.error(message)
     } finally {
       setStudentBusy(student.id, false)
+      setStudentSaving(student.id, false)
     }
   }
 
@@ -391,44 +468,47 @@ function StudentsFeesPage() {
 
     setIsAddingStudent(true)
     setErrorMessage('')
-    setSuccessMessage('')
 
     try {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('students')
         .insert({ name, standard: newStudentStandard, is_active: true })
+        .select('id')
+        .single()
 
       if (error) throw error
 
+      syncSavedRecords([{ recordType: 'student', studentId: data.id }], 'Student record')
       setIsAddModalOpen(false)
       setNewStudentName('')
       setNewStudentStandard(STANDARDS[0])
       setRefreshVersion((version) => version + 1)
-      showSuccess(`${name} has been added.`)
+      toast.success(`${name} has been added.`)
     } catch (error) {
-      setErrorMessage(
-        error instanceof Error ? error.message : 'Unable to add this student.',
-      )
+      const message = error instanceof Error ? error.message : 'Unable to add this student.'
+      setErrorMessage(message)
+      toast.error(message)
     } finally {
       setIsAddingStudent(false)
     }
   }
 
-  const setStudentActive = async (student, isActive) => {
+  const setStudentActive = (student, isActive) => {
     if (!canEdit || !supabase || busyStudentIds.has(student.id)) return
 
-    if (
-      !isActive &&
-      !window.confirm(
-        `Remove ${student.name} from active students? Past attendance and fee records will be kept.`,
-      )
-    ) {
+    if (!isActive) {
+      setPendingRemoveStudent(student)
       return
     }
 
+    setPendingRestoreStudent(student)
+  }
+
+  const updateStudentActive = async (student, isActive) => {
+    if (!canEdit || !supabase || busyStudentIds.has(student.id)) return
+
     setStudentBusy(student.id, true)
     setErrorMessage('')
-    setSuccessMessage('')
 
     try {
       const { data, error } = await supabase
@@ -441,6 +521,7 @@ function StudentsFeesPage() {
       if (error) throw error
       if (!data) throw new Error('No student was updated. Refresh the list and try again.')
 
+      syncSavedRecords([{ recordType: 'student', studentId: data.id }], 'Student record')
       if (showRemoved) {
         setStudents((currentStudents) =>
           currentStudents.map((currentStudent) =>
@@ -454,17 +535,19 @@ function StudentsFeesPage() {
           currentStudents.filter((currentStudent) => currentStudent.id !== student.id),
         )
       }
-      showSuccess(
+      toast.success(
         isActive
           ? `${student.name} has been restored.`
           : `${student.name} has been removed from active students.`,
       )
     } catch (error) {
-      setErrorMessage(
-        error instanceof Error ? error.message : 'Unable to update this student.',
-      )
+      const message = error instanceof Error ? error.message : 'Unable to update this student.'
+      setErrorMessage(message)
+      toast.error(message)
     } finally {
       setStudentBusy(student.id, false)
+      if (!isActive) setPendingRemoveStudent(null)
+      else setPendingRestoreStudent(null)
     }
   }
 
@@ -474,6 +557,13 @@ function StudentsFeesPage() {
         year: 'numeric',
       })
     : ''
+
+  const handleMonthChange = (nextMonth) => {
+    if (!nextMonth) return
+    followsCurrentPeriodRef.current = nextMonth === getCurrentMonth()
+    monthYearRef.current = nextMonth
+    setMonthYear(nextMonth)
+  }
 
   return (
     <div className="space-y-6">
@@ -485,9 +575,9 @@ function StudentsFeesPage() {
 
       <section
         aria-label="Student filters and controls"
-        className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5"
+        className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5"
       >
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1.3fr_auto] lg:items-end">
+        <div className="grid gap-4 lg:grid-cols-[190px_minmax(0,1fr)] lg:items-end">
           <label className="block">
             <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">
               Month &amp; year
@@ -496,36 +586,39 @@ function StudentsFeesPage() {
               type="month"
               required
               value={monthYear}
-              onChange={(event) => {
-                if (event.target.value) setMonthYear(event.target.value)
-              }}
+              onChange={(event) => handleMonthChange(event.target.value)}
               className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
             />
           </label>
 
-          <label className="block">
+          <div>
             <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">
               Standard
             </span>
-            <select
-              value={standardFilter}
-              onChange={(event) => setStandardFilter(event.target.value)}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
-            >
-              <option value="All">All standards</option>
-              {STANDARDS.map((standard) => (
-                <option key={standard} value={standard}>
+            <div className="flex gap-1.5 overflow-x-auto pb-1">
+              {['All', ...STANDARDS].map((standard) => (
+                <button
+                  key={standard}
+                  type="button"
+                  aria-pressed={standardFilter === standard}
+                  onClick={() => setStandardFilter(standard)}
+                  className={`shrink-0 rounded-full px-3 py-2 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 ${
+                    standardFilter === standard
+                      ? 'bg-indigo-600 text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
                   {standard}
-                </option>
+                </button>
               ))}
-            </select>
-          </label>
+            </div>
+          </div>
+        </div>
 
+        <div className="flex flex-col gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:items-center">
           <label className="block">
-            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Student name
-            </span>
-            <span className="relative block">
+            <span className="sr-only">Student name</span>
+            <span className="relative block sm:min-w-64">
               <Search
                 aria-hidden="true"
                 size={17}
@@ -536,9 +629,41 @@ function StudentsFeesPage() {
                 value={searchText}
                 onChange={(event) => setSearchText(event.target.value)}
                 placeholder="Search students"
-                className="w-full rounded-lg border border-slate-300 py-2.5 pl-9 pr-3 text-sm text-slate-700 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
+                className="w-full rounded-xl border border-slate-300 py-2.5 pl-9 pr-10 text-sm text-slate-700 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
+              />
+              {searchText && (
+                <button
+                  type="button"
+                  onClick={() => setSearchText('')}
+                  aria-label="Clear student search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                >
+                  <X aria-hidden="true" size={15} />
+                </button>
+              )}
+            </span>
+          </label>
+
+          <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-slate-600 sm:ml-auto">
+            <input
+              type="checkbox"
+              checked={showRemoved}
+              onChange={(event) => setShowRemoved(event.target.checked)}
+              className="peer sr-only"
+            />
+            <span
+              aria-hidden="true"
+              className={`relative h-6 w-11 rounded-full transition peer-focus-visible:ring-4 peer-focus-visible:ring-indigo-100 ${
+                showRemoved ? 'bg-indigo-600' : 'bg-slate-300'
+              }`}
+            >
+              <span
+                className={`absolute left-0.5 top-0.5 size-5 rounded-full bg-white shadow transition-transform ${
+                  showRemoved ? 'translate-x-5' : ''
+                }`}
               />
             </span>
+            Show Removed
           </label>
 
           {canEdit && (
@@ -555,16 +680,6 @@ function StudentsFeesPage() {
             </button>
           )}
         </div>
-
-        <label className="mt-4 inline-flex cursor-pointer items-center gap-2 text-sm text-slate-600">
-          <input
-            type="checkbox"
-            checked={showRemoved}
-            onChange={(event) => setShowRemoved(event.target.checked)}
-            className="size-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-          />
-          Show Removed Students
-        </label>
       </section>
 
       {errorMessage && !isAddModalOpen && (
@@ -585,28 +700,47 @@ function StudentsFeesPage() {
         </div>
       )}
 
-      {successMessage && (
-        <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-          {successMessage}
-        </p>
-      )}
-
       <section aria-label={`Monthly summary for ${selectedMonthLabel}`}>
         <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
           <h3 className="font-semibold text-slate-900">Monthly summary</h3>
           <p className="text-xs font-medium text-slate-500">{selectedMonthLabel}</p>
         </div>
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <SummaryCard label="Total Students" value={summary.total} tone="slate" icon={UsersRound} />
-          <SummaryCard label="Paid Students" value={summary.paid} tone="green" icon={Check} />
-          <SummaryCard label="Not Paid" value={summary.notPaid} tone="red" icon={AlertCircle} />
-          <SummaryCard
-            label="Amount Collected"
-            value={formatCurrency(summary.amount)}
-            tone="indigo"
-            icon={IndianRupee}
-          />
-        </div>
+        {loading ? (
+          <Skeleton variant="cards" rows={4} />
+        ) : (
+          <>
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <SummaryCard label="Total Students" value={summary.total} tone="indigo" icon={UsersRound} />
+              <SummaryCard label="Paid Students" value={summary.paid} tone="emerald" icon={Check} />
+              <SummaryCard label="Not Paid" value={summary.notPaid} tone="rose" icon={AlertCircle} />
+              <SummaryCard
+                label="Amount Collected"
+                value={formatCurrency(summary.amount)}
+                tone="amber"
+                icon={IndianRupee}
+              />
+            </div>
+            <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-4">
+              <div className="mb-2 flex items-center justify-between gap-3 text-xs">
+                <span className="font-semibold text-slate-600">Fee collection progress</span>
+                <span className="font-bold text-emerald-700">{paidPercentage}% paid</span>
+              </div>
+              <div
+                role="progressbar"
+                aria-label="Students paid"
+                aria-valuenow={summary.paid}
+                aria-valuemin={0}
+                aria-valuemax={summary.total}
+                className="h-2 overflow-hidden rounded-full bg-slate-100"
+              >
+                <div
+                  className="h-full rounded-full bg-emerald-500 transition-all"
+                  style={{ width: `${paidPercentage}%` }}
+                />
+              </div>
+            </div>
+          </>
+        )}
       </section>
 
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -625,10 +759,7 @@ function StudentsFeesPage() {
         </div>
 
         {loading ? (
-          <div className="flex min-h-48 items-center justify-center gap-3 text-sm text-slate-500">
-            <LoaderCircle aria-hidden="true" className="animate-spin text-indigo-600" size={20} />
-            Loading students and fees…
-          </div>
+          <Skeleton variant="student-list" rows={5} />
         ) : !errorMessage && filteredStudents.length === 0 ? (
           <div className="flex min-h-56 flex-col items-center justify-center px-5 text-center">
             <div className="mb-3 flex size-11 items-center justify-center rounded-2xl bg-slate-100 text-slate-500">
@@ -642,6 +773,23 @@ function StudentsFeesPage() {
                   ? 'There are no students to show.'
                   : 'Add a student to start managing monthly fees.'}
             </p>
+            {canEdit &&
+              students.length === 0 &&
+              !showRemoved &&
+              standardFilter === 'All' &&
+              !searchText.trim() && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setErrorMessage('')
+                    setIsAddModalOpen(true)
+                  }}
+                  className="mt-4 inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700"
+                >
+                  <Plus aria-hidden="true" size={17} />
+                  Add Student
+                </button>
+              )}
           </div>
         ) : !errorMessage ? (
           <>
@@ -660,6 +808,12 @@ function StudentsFeesPage() {
                           <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700">
                             {student.standard}
                           </span>
+                          {dirty && (
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-2 py-1 text-[11px] font-semibold text-amber-800">
+                              <span className="size-1.5 rounded-full bg-amber-500" />
+                              Unsaved
+                            </span>
+                          )}
                           {!student.is_active && (
                             <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-800">
                               Removed
@@ -691,20 +845,18 @@ function StudentsFeesPage() {
 
                     {canEdit && (
                       <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-3">
-                        {dirty && <span className="text-xs font-medium text-amber-700">Unsaved changes</span>}
-                        {savedStudentId === student.id && (
-                          <span role="status" className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
-                            <Check aria-hidden="true" size={14} />
-                            Saved!
-                          </span>
-                        )}
                         <button
                           type="button"
                           disabled={!dirty || isBusy}
                           onClick={() => void saveFee(student)}
                           className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
                         >
-                          {isBusy ? 'Saving…' : 'Save'}
+                          <span className="inline-flex items-center gap-2">
+                            {savingStudentIds.has(student.id) && (
+                              <LoaderCircle aria-hidden="true" size={15} className="animate-spin" />
+                            )}
+                            {savingStudentIds.has(student.id) ? 'Saving…' : 'Save'}
+                          </span>
                         </button>
                       </div>
                     )}
@@ -736,6 +888,12 @@ function StudentsFeesPage() {
                             <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700">
                               {student.standard}
                             </span>
+                            {dirty && (
+                              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-2 py-1 text-[11px] font-semibold text-amber-800">
+                                <span className="size-1.5 rounded-full bg-amber-500" />
+                                Unsaved
+                              </span>
+                            )}
                             {!student.is_active && (
                               <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-800">
                                 Removed
@@ -756,17 +914,6 @@ function StudentsFeesPage() {
                         </td>
                         <td className="px-5 py-4">
                           <div className="flex items-center justify-end gap-2">
-                            {canEdit && dirty && (
-                              <span className="mr-1 text-xs font-medium text-amber-700">
-                                Unsaved
-                              </span>
-                            )}
-                            {canEdit && savedStudentId === student.id && (
-                              <span role="status" className="mr-1 inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
-                                <Check aria-hidden="true" size={14} />
-                                Saved!
-                              </span>
-                            )}
                             {canEdit && (
                               <button
                                 type="button"
@@ -774,7 +921,12 @@ function StudentsFeesPage() {
                                 onClick={() => void saveFee(student)}
                                 className="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
                               >
-                                {isBusy ? 'Saving…' : 'Save'}
+                                <span className="inline-flex items-center gap-1.5">
+                                  {savingStudentIds.has(student.id) && (
+                                    <LoaderCircle aria-hidden="true" size={14} className="animate-spin" />
+                                  )}
+                                  {savingStudentIds.has(student.id) ? 'Saving…' : 'Save'}
+                                </span>
                               </button>
                             )}
                             {canEdit && (
@@ -803,12 +955,19 @@ function StudentsFeesPage() {
       </section>
 
       {isAddModalOpen && canEdit && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 px-4 py-8">
+        <div
+          className="modal-backdrop fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/45 px-4 py-8 backdrop-blur-[2px]"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !isAddingStudent) {
+              setIsAddModalOpen(false)
+            }
+          }}
+        >
           <section
             role="dialog"
             aria-modal="true"
             aria-labelledby="add-student-title"
-            className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl sm:p-6"
+            className="modal-panel w-full max-w-md rounded-3xl border border-white/70 bg-white p-5 shadow-2xl shadow-slate-950/20 sm:p-6"
           >
             <div className="mb-5 flex items-start justify-between gap-3">
               <div>
@@ -821,9 +980,10 @@ function StudentsFeesPage() {
               </div>
               <button
                 type="button"
+                disabled={isAddingStudent}
                 onClick={() => setIsAddModalOpen(false)}
                 aria-label="Close add student form"
-                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                className="rounded-xl p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 disabled:opacity-50"
               >
                 <X aria-hidden="true" size={19} />
               </button>
@@ -855,7 +1015,7 @@ function StudentsFeesPage() {
                 <input
                   type="text"
                   required
-                  autoFocus
+                  ref={addStudentInputRef}
                   value={newStudentName}
                   onChange={(event) => setNewStudentName(event.target.value)}
                   className="w-full rounded-xl border border-slate-300 px-3.5 py-3 text-sm text-slate-900 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
@@ -892,7 +1052,7 @@ function StudentsFeesPage() {
                 <button
                   type="submit"
                   disabled={isAddingStudent}
-                  className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+                  className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-60"
                 >
                   {isAddingStudent && (
                     <LoaderCircle aria-hidden="true" className="animate-spin" size={16} />
@@ -904,6 +1064,45 @@ function StudentsFeesPage() {
           </section>
         </div>
       )}
+
+      <ConfirmModal
+        isOpen={Boolean(pendingRemoveStudent)}
+        title="Remove this student?"
+        message={
+          pendingRemoveStudent
+            ? `Remove ${pendingRemoveStudent.name} from active students? Past attendance and fee records will be kept.`
+            : ''
+        }
+        confirmText="Remove Student"
+        cancelText="Keep Student"
+        variant="danger"
+        loading={pendingRemoveStudent ? busyStudentIds.has(pendingRemoveStudent.id) : false}
+        onConfirm={() => {
+          if (pendingRemoveStudent) {
+            void updateStudentActive(pendingRemoveStudent, false)
+          }
+        }}
+        onCancel={() => setPendingRemoveStudent(null)}
+      />
+      <ConfirmModal
+        isOpen={Boolean(pendingRestoreStudent)}
+        title="Restore this student?"
+        message={
+          pendingRestoreStudent
+            ? `Restore ${pendingRestoreStudent.name} to the active student list? Past attendance and fee records will remain available.`
+            : ''
+        }
+        confirmText="Restore Student"
+        cancelText="Cancel"
+        variant="primary"
+        loading={pendingRestoreStudent ? busyStudentIds.has(pendingRestoreStudent.id) : false}
+        onConfirm={() => {
+          if (pendingRestoreStudent) {
+            void updateStudentActive(pendingRestoreStudent, true)
+          }
+        }}
+        onCancel={() => setPendingRestoreStudent(null)}
+      />
     </div>
   )
 }

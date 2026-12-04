@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState } from 'react'
-import { BookOpenCheck, CalendarCheck2, LoaderCircle, UsersRound, Settings2 } from 'lucide-react'
+import { CalendarCheck2, LoaderCircle, UsersRound, Settings2 } from 'lucide-react'
 import Navbar from './components/Navbar.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import { useAuth } from './context/useAuth.js'
@@ -97,40 +97,25 @@ function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-800">
-      <header className="border-b border-slate-200/80 bg-white">
-        <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-5 sm:px-6 lg:px-8">
-          <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-sm shadow-indigo-200">
-            <BookOpenCheck aria-hidden="true" size={22} strokeWidth={2.2} />
-          </div>
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-indigo-600">
-              Learning center
-            </p>
-            <h1 className="mt-0.5 text-lg font-bold tracking-tight text-slate-900 sm:text-xl">
-              Young Scholars Tuition Center
-            </h1>
-          </div>
-        </div>
-      </header>
+    <div className="min-h-screen bg-slate-50 text-slate-900">
+      <Navbar
+        activePage={safeActivePage}
+        onNavigate={handleNavigate}
+        isAdmin={isAdmin}
+        canEdit={canEdit}
+        profile={profile}
+        user={user}
+        onSignOut={handleSignOut}
+      />
 
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-        <Navbar
-          activePage={safeActivePage}
-          onNavigate={handleNavigate}
-          isAdmin={isAdmin}
-          canEdit={canEdit}
-          profile={profile}
-          user={user}
-          onSignOut={handleSignOut}
-        />
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         {signOutError && (
           <p role="alert" className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">
             {signOutError}
           </p>
         )}
 
-        <main className="pb-12 pt-8 sm:pt-10">
+        <main className="pb-28 pt-6 sm:pt-8 md:pb-12 md:pt-9">
           <div className="mb-7 flex items-start gap-3">
             <div className="mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
               <PageIcon aria-hidden="true" size={20} />

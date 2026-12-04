@@ -1,0 +1,5 @@
+[functions.remove-staff]
+verify_jwt = true
+
+[functions.sync-google-sheets]
+verify_jwt = true
