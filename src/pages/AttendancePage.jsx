@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Clipboard,
   CalendarDays,
+  Download,
   LayoutGrid,
   LoaderCircle,
   MessageCircle,
@@ -22,6 +23,7 @@ import {
   syncRecordsToGoogleSheets,
 } from '../lib/googleSheetsSync.js'
 import { supabase } from '../lib/supabase.js'
+import { downloadCsv, sanitizeFilenamePart } from '../utils/exportCsv.js'
 
 const WEEKDAY_INITIALS = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
 const WHATSAPP_STORAGE_KEY = 'ystc_whatsapp_number'
@@ -530,6 +532,67 @@ function AttendancePage() {
     setIsWhatsAppModalOpen(false)
   }
 
+  const exportAttendance = () => {
+    if (loading || filteredStudents.length === 0) return
+
+    const [year, month] = monthYear.split('-').map(Number)
+    const dayHeaders = Array.from({ length: daysInMonth }, (_, index) => {
+      const day = index + 1
+      const weekday = new Date(year, month - 1, day).toLocaleDateString('en-US', {
+        weekday: 'short',
+      })
+      return `${String(day).padStart(2, '0')} (${weekday})`
+    })
+    const rows = filteredStudents.map((student, index) => {
+      const counts = monthCountsByStudent[student.id] ?? { present: 0, absent: 0 }
+      const markedDays = counts.present + counts.absent
+      const percentage = markedDays
+        ? `${((counts.present / markedDays) * 100).toFixed(1)}%`
+        : '0%'
+      const dailyStatuses = Array.from({ length: daysInMonth }, (_, dayIndex) => {
+        const date = getMonthDate(monthYear, dayIndex + 1)
+        return attendance[createAttendanceKey(student.id, date)] ?? '-'
+      })
+
+      return [
+        index + 1,
+        student.name,
+        student.standard,
+        ...dailyStatuses,
+        counts.present,
+        counts.absent,
+        percentage,
+      ]
+    })
+    const totalPresent = filteredStudents.reduce(
+      (total, student) => total + (monthCountsByStudent[student.id]?.present ?? 0),
+      0,
+    )
+    const totalAbsent = filteredStudents.reduce(
+      (total, student) => total + (monthCountsByStudent[student.id]?.absent ?? 0),
+      0,
+    )
+    const standardLabel = standardFilter === 'All' ? 'All Standards' : standardFilter
+
+    downloadCsv({
+      filename: `Young_Scholars_Attendance_${monthYear}_${sanitizeFilenamePart(standardLabel)}.csv`,
+      headers: [
+        'S.No',
+        'Student Name',
+        'Standard',
+        ...dayHeaders,
+        'Total Present',
+        'Total Absent',
+        'Attendance %',
+      ],
+      rows,
+      footerRows: [
+        ['', 'Daily Present Total', '', ...dailyPresentCounts, totalPresent, totalAbsent, ''],
+      ],
+    })
+    toast.success(`Attendance report downloaded for ${monthLabel} (${standardLabel})`)
+  }
+
   const copyReport = async () => {
     try {
       await navigator.clipboard.writeText(whatsappMessage)
@@ -571,7 +634,7 @@ function AttendancePage() {
             Track daily attendance for {monthLabel}.
           </p>
         </div>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
           <div
             role="group"
             aria-label="Attendance view"
@@ -614,6 +677,15 @@ function AttendancePage() {
             <span className="rounded-full bg-white/15 px-2 py-0.5 text-[11px] font-semibold">
               Today · {todaySummary.present}P / {todaySummary.absent}A
             </span>
+          </button>
+          <button
+            type="button"
+            onClick={exportAttendance}
+            disabled={loading || filteredStudents.length === 0}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
+          >
+            <Download aria-hidden="true" size={16} />
+            Export Excel / CSV
           </button>
         </div>
       </header>

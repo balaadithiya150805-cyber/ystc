@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
   Check,
+  Download,
   IndianRupee,
   LoaderCircle,
   Plus,
@@ -19,6 +20,7 @@ import {
   syncRecordsToGoogleSheets,
 } from '../lib/googleSheetsSync.js'
 import { supabase } from '../lib/supabase.js'
+import { downloadCsv, sanitizeFilenamePart } from '../utils/exportCsv.js'
 
 function getCurrentMonth() {
   const now = new Date()
@@ -565,6 +567,60 @@ function StudentsFeesPage() {
     setMonthYear(nextMonth)
   }
 
+  const exportFeeRecords = () => {
+    if (loading || filteredStudents.length === 0) return
+
+    const standardLabel = standardFilter === 'All' ? 'All Standards' : standardFilter
+    const includeStudentStatus = showRemoved
+    const headers = [
+      'S.No',
+      'Student Name',
+      'Standard',
+      'Month',
+      'Fee Status',
+      'Amount Paid (INR)',
+      'Paid Date',
+      ...(includeStudentStatus ? ['Student Status'] : []),
+    ]
+    const rows = filteredStudents.map((student, index) => {
+      const fee = feeByStudent.get(student.id)
+      return [
+        index + 1,
+        student.name,
+        student.standard,
+        monthYear,
+        fee?.status ?? 'Not Paid',
+        Number(fee?.amount_paid) || 0,
+        fee?.paid_date || '-',
+        ...(includeStudentStatus ? [student.is_active ? 'Active' : 'Removed'] : []),
+      ]
+    })
+    const hasUnsavedEdits = filteredStudents.some((student) => isDirty(student.id))
+    const summaryRow = [
+      'Summary',
+      `Total Students: ${summary.total}`,
+      `Paid Count: ${summary.paid}`,
+      `Not Paid Count: ${summary.notPaid}`,
+      'Total Collected (INR)',
+      summary.amount,
+      '',
+      ...(includeStudentStatus ? [''] : []),
+    ]
+
+    downloadCsv({
+      filename: `Young_Scholars_Fees_${monthYear}_${sanitizeFilenamePart(standardLabel)}.csv`,
+      headers,
+      rows,
+      footerRows: [summaryRow],
+    })
+
+    if (hasUnsavedEdits) {
+      toast.info('Exported saved fee records. Save pending edits to include them.')
+    } else {
+      toast.success(`Fees report downloaded for ${selectedMonthLabel} (${standardLabel})`)
+    }
+  }
+
   return (
     <div className="space-y-6">
       {!canEdit && (
@@ -665,6 +721,16 @@ function StudentsFeesPage() {
             </span>
             Show Removed
           </label>
+
+          <button
+            type="button"
+            onClick={exportFeeRecords}
+            disabled={loading || filteredStudents.length === 0}
+            className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
+          >
+            <Download aria-hidden="true" size={16} />
+            Export Excel / CSV
+          </button>
 
           {canEdit && (
             <button
