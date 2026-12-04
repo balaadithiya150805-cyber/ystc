@@ -34,7 +34,7 @@ import {
   sanitizeFilenamePart,
 } from '../utils/exportCsv.js'
 
-const WEEKDAY_INITIALS = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
+const WEEKDAY_INITIALS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const WHATSAPP_STORAGE_KEY = 'ystc_whatsapp_number'
 const BULK_ACTION_LABELS = {
   P: 'Mark All Present',
@@ -258,26 +258,6 @@ function AttendancePage() {
     [reportStudents, attendance, selectedDate],
   )
 
-  const reportCombinedCounts = useMemo(() => {
-    const statuses = ATTENDANCE_SESSIONS.flatMap((session) =>
-      reportStudents.map(
-        (student) =>
-          attendance[createAttendanceKey(student.id, selectedDate, session)],
-      ),
-    )
-    const counts = calculateAttendanceCounts(statuses)
-    return {
-      ...counts,
-      unmarked:
-        reportStudents.length * ATTENDANCE_SESSIONS.length -
-        counts.totalP -
-        counts.totalA -
-        counts.totalL -
-        counts.totalS -
-        counts.totalH,
-    }
-  }, [attendance, reportStudents, selectedDate])
-
   const quickMarkSummary = useMemo(() => {
     let marked = 0
     for (const student of filteredStudents) {
@@ -374,7 +354,7 @@ function AttendancePage() {
     [filteredStudents, monthCountsByStudentAndSession, selectedSession],
   )
 
-  const whatsappMessage = useMemo(() => {
+  const whatsappMessages = useMemo(() => {
     const className = standardFilter === 'All' ? 'All Standards' : standardFilter
     const formatNames = (students) =>
       students.length
@@ -390,66 +370,50 @@ function AttendancePage() {
       ...(summary.holidays.length ? [`Holiday: ${summary.holidays.length}`] : []),
       `Unmarked: ${summary.unmarked.length}`,
     ].join(' | ')
-    const sessionSections = ATTENDANCE_SESSIONS.map((session) => {
-      const summary = reportSummariesBySession[session]
-      const allMarkedAsSundayOrHoliday =
-        reportStudents.length > 0 &&
-        summary.unmarked.length === 0 &&
-        summary.present.length === 0 &&
-        summary.absent.length === 0 &&
-        summary.latecomers.length === 0 &&
-        summary.sundays.length + summary.holidays.length === reportStudents.length
-      const notice = allMarkedAsSundayOrHoliday
-        ? `Notice: ${session} marked as ${
-            summary.sundays.length && summary.holidays.length
-              ? 'Sunday / Holiday'
-              : summary.sundays.length
-                ? 'Sunday'
-                : 'Holiday'
-          }`
-        : ''
+    return Object.fromEntries(
+      ATTENDANCE_SESSIONS.map((session) => {
+        const summary = reportSummariesBySession[session]
+        const allMarkedAsSundayOrHoliday =
+          reportStudents.length > 0 &&
+          summary.unmarked.length === 0 &&
+          summary.present.length === 0 &&
+          summary.absent.length === 0 &&
+          summary.latecomers.length === 0 &&
+          summary.sundays.length + summary.holidays.length === reportStudents.length
+        const notice = allMarkedAsSundayOrHoliday
+          ? `Notice: all ${session.toLowerCase()} students are marked as ${
+              summary.sundays.length && summary.holidays.length
+                ? 'Sunday / Holiday'
+                : summary.sundays.length
+                  ? 'Sunday'
+                  : 'Holiday'
+            }`
+          : ''
+        const message = [
+          '*Young Scholars Tuition Center*',
+          'Daily Attendance Report',
+          `Session: ${session}`,
+          `Date: ${formatReportDate(selectedDate)}`,
+          `Class: ${className}`,
+          `Total Students: ${reportStudents.length}`,
+          '',
+          formatCounts(summary),
+          ...(notice ? ['', notice] : []),
+          '',
+          `Absent Students (${session}):`,
+          formatNames(summary.absent),
+          ...(summary.latecomers.length
+            ? ['', `Latecomers (${session}):`, formatNames(summary.latecomers)]
+            : []),
+          '',
+          `Present Students (${session}):`,
+          formatNames(summary.present),
+        ].join('\n')
 
-      return [
-        `${session} Session`,
-        formatCounts(summary),
-        ...(notice ? [notice] : []),
-        '',
-        `${session} Absent Students:`,
-        formatNames(summary.absent),
-        ...(summary.latecomers.length
-          ? ['', `${session} Latecomers:`, formatNames(summary.latecomers)]
-          : []),
-        '',
-        `${session} Present Students:`,
-        formatNames(summary.present),
-      ].join('\n')
-    })
-    const combinedCounts = [
-      `Present: ${reportCombinedCounts.totalP}`,
-      `Latecomer: ${reportCombinedCounts.totalL}`,
-      `Absent: ${reportCombinedCounts.totalA}`,
-      ...(reportCombinedCounts.totalS ? [`Sunday: ${reportCombinedCounts.totalS}`] : []),
-      ...(reportCombinedCounts.totalH ? [`Holiday: ${reportCombinedCounts.totalH}`] : []),
-      `Unmarked: ${reportCombinedCounts.unmarked}`,
-    ].join(' | ')
-    return [
-      '*Young Scholars Tuition Center*',
-      'Daily Attendance Report',
-      `Date: ${formatReportDate(selectedDate)}`,
-      `Class: ${className}`,
-      `Total Students: ${reportStudents.length}`,
-      '',
-      `Combined session marks (Morning + Evening, counted separately): ${combinedCounts}`,
-      '',
-      ...sessionSections.flatMap((section) => [section, '']),
-    ].join('\n')
-  }, [
-    reportCombinedCounts,
-    reportStudents.length,
-    reportSummariesBySession,
-    selectedDate,
-    standardFilter,
-  ])
+        return [session, message]
+      }),
+    )
+  }, [reportStudents, reportSummariesBySession, selectedDate, standardFilter])
 
   const handleMonthChange = (nextMonth) => {
     if (!nextMonth) return
@@ -693,10 +657,10 @@ function AttendancePage() {
     }
   }
 
-  const openWhatsApp = () => {
+  const openWhatsApp = (session) => {
     const number = whatsappNumber.replace(/\D/g, '')
     const destination = number ? `https://wa.me/${number}` : 'https://wa.me/'
-    const url = `${destination}?text=${encodeURIComponent(whatsappMessage)}`
+    const url = `${destination}?text=${encodeURIComponent(whatsappMessages[session])}`
     window.open(url, '_blank', 'noopener,noreferrer')
     setIsWhatsAppModalOpen(false)
   }
@@ -881,10 +845,10 @@ function AttendancePage() {
     }
   }
 
-  const copyReport = async () => {
+  const copyReport = async (session) => {
     try {
-      await navigator.clipboard.writeText(whatsappMessage)
-      toast.success('Report copied to clipboard')
+      await navigator.clipboard.writeText(whatsappMessages[session])
+      toast.success(`${session} report copied to clipboard`)
     } catch (error) {
       showExactError(error, 'Unable to copy the report. Check your browser clipboard permissions.')
     }
@@ -1628,7 +1592,7 @@ function AttendancePage() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="whatsapp-report-title"
-            className="modal-panel max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-3xl border border-white/70 bg-white p-5 shadow-2xl shadow-slate-950/20 sm:p-7"
+            className="modal-panel max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-3xl border border-white/70 bg-white p-5 shadow-2xl shadow-slate-950/20 sm:p-7"
           >
             <div className="flex items-start justify-between gap-4">
               <div className="flex items-start gap-3">
@@ -1637,10 +1601,10 @@ function AttendancePage() {
                 </span>
                 <div>
                   <h2 id="whatsapp-report-title" className="text-lg font-bold text-slate-900">
-                    WhatsApp Daily Report
+                    WhatsApp Daily Reports
                   </h2>
                   <p className="mt-1 text-sm text-slate-500">
-                    Morning &amp; Evening · {formatReportDate(selectedDate)} · {standardFilter === 'All' ? 'All Standards' : standardFilter}
+                    Separate Morning and Evening messages · {formatReportDate(selectedDate)} · {standardFilter === 'All' ? 'All Standards' : standardFilter}
                   </p>
                 </div>
               </div>
@@ -1652,68 +1616,6 @@ function AttendancePage() {
               >
                 <X aria-hidden="true" size={19} />
               </button>
-            </div>
-            <div className="mt-4 space-y-3" aria-label="Attendance report totals">
-              <div className="grid gap-2 sm:grid-cols-2">
-                {ATTENDANCE_SESSIONS.map((session) => {
-                  const summary = reportSummariesBySession[session]
-                  return (
-                    <div
-                      key={session}
-                      className="rounded-xl border border-slate-200 bg-slate-50/70 p-3"
-                    >
-                      <p className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-600">
-                        {session} Session
-                      </p>
-                      <div className="flex flex-wrap gap-1.5">
-                        {ATTENDANCE_STATUSES.map((statusOption) => {
-                          const count = summary.counts[`total${statusOption.code}`]
-                          if (
-                            (statusOption.code === 'S' || statusOption.code === 'H') &&
-                            count === 0
-                          ) {
-                            return null
-                          }
-                          return (
-                            <span
-                              key={statusOption.code}
-                              className={`inline-flex rounded-full border px-2 py-1 text-[11px] font-semibold ${statusOption.softClassName}`}
-                            >
-                              {statusOption.code} {count}
-                            </span>
-                          )
-                        })}
-                        <span className="inline-flex rounded-full border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600">
-                          Unmarked {summary.unmarked.length}
-                        </span>
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-indigo-100 bg-indigo-50/70 p-3">
-                <span className="mr-1 text-xs font-bold text-indigo-800">Combined marks</span>
-                {ATTENDANCE_STATUSES.map((statusOption) => {
-                  const count = reportCombinedCounts[`total${statusOption.code}`]
-                  if (
-                    (statusOption.code === 'S' || statusOption.code === 'H') &&
-                    count === 0
-                  ) {
-                    return null
-                  }
-                  return (
-                    <span
-                      key={statusOption.code}
-                      className={`inline-flex rounded-full border px-2 py-1 text-[11px] font-semibold ${statusOption.softClassName}`}
-                    >
-                      {statusOption.code} {count}
-                    </span>
-                  )
-                })}
-                <span className="inline-flex rounded-full border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600">
-                  Unmarked {reportCombinedCounts.unmarked}
-                </span>
-              </div>
             </div>
             <label className="mt-5 block">
               <span className="mb-1.5 block text-sm font-semibold text-slate-700">
@@ -1738,31 +1640,39 @@ function AttendancePage() {
                 Include country code and number. Leave blank to choose a contact or group in WhatsApp.
               </span>
             </label>
-            <div className="mt-5 rounded-2xl border border-emerald-100 bg-emerald-50/70 p-4">
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-emerald-800">
-                Message preview
-              </p>
-              <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-2xl rounded-tl-sm bg-white p-4 font-sans text-sm leading-6 text-slate-700 shadow-sm">
-                {whatsappMessage}
-              </pre>
-            </div>
-            <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <button
-                type="button"
-                onClick={() => void copyReport()}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
-              >
-                <Clipboard aria-hidden="true" size={16} />
-                Copy Message
-              </button>
-              <button
-                type="button"
-                onClick={openWhatsApp}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600"
-              >
-                <MessageCircle aria-hidden="true" size={17} />
-                Send via WhatsApp
-              </button>
+            <div className="mt-5 grid gap-4 md:grid-cols-2">
+              {ATTENDANCE_SESSIONS.map((session) => (
+                <section
+                  key={session}
+                  aria-label={`${session} WhatsApp report`}
+                  className="min-w-0 rounded-2xl border border-emerald-100 bg-emerald-50/70 p-4"
+                >
+                  <h3 className="mb-2 text-sm font-bold text-emerald-900">
+                    {session} Session Message
+                  </h3>
+                  <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-2xl rounded-tl-sm bg-white p-4 font-sans text-sm leading-6 text-slate-700 shadow-sm">
+                    {whatsappMessages[session]}
+                  </pre>
+                  <div className="mt-3 flex flex-col gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void copyReport(session)}
+                      className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+                    >
+                      <Clipboard aria-hidden="true" size={16} />
+                      Copy {session} Message
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openWhatsApp(session)}
+                      className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600"
+                    >
+                      <MessageCircle aria-hidden="true" size={17} />
+                      Send {session} via WhatsApp
+                    </button>
+                  </div>
+                </section>
+              ))}
             </div>
           </section>
         </div>
