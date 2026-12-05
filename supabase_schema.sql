@@ -12,6 +12,9 @@ create table public.students (
   id uuid primary key default gen_random_uuid(),
   name text not null,
   standard text not null,
+  father_name text,
+  mobile_number text,
+  additional_mobile_number text,
   is_active boolean not null default true,
   created_at timestamptz not null default now()
 );

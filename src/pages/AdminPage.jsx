@@ -110,7 +110,7 @@ function SummaryMetric({ label, value, tone }) {
   }
 
   return (
-    <div className={`flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5 ring-1 ring-inset ${toneStyles[tone]}`}>
+    <div className={`notebook-card flex items-center justify-between gap-3 rounded-2xl border-2 border-slate-800 px-4 py-3.5 shadow-[3px_3px_0_0_#1e293b] ${toneStyles[tone]}`}>
       <span className="text-xs font-semibold leading-5 sm:text-sm">{label}</span>
       <span className="text-xl font-bold tracking-tight">{value}</span>
     </div>
@@ -379,7 +379,7 @@ function AdminPage() {
         </div>
       )}
 
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <section className="notebook-card overflow-hidden rounded-2xl border-2 border-slate-800 bg-white shadow-[3px_3px_0_0_#1e293b]">
         <div className="border-b border-slate-200 px-5 py-4 sm:px-6">
           <h3 className="font-semibold text-slate-900">Team access</h3>
           <p className="mt-1 text-sm text-slate-500">
@@ -400,7 +400,6 @@ function AdminPage() {
           <>
             <div className="divide-y divide-slate-100 md:hidden">
               {profiles.map((member) => {
-                const isCurrentAdmin = member.id === user?.id && member.role === 'admin'
                 const isStaff = member.role === 'staff'
 
                 return (
@@ -420,11 +419,6 @@ function AdminPage() {
                           }`}>
                             {member.role === 'admin' ? 'Admin' : 'Staff'}
                           </span>
-                          {isCurrentAdmin && (
-                            <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700 ring-1 ring-amber-200">
-                              Full Access (Protected)
-                            </span>
-                          )}
                         </div>
                       </div>
                     </div>
@@ -492,11 +486,6 @@ function AdminPage() {
                                 {member.email || 'No email'}
                               </p>
                             </div>
-                            {isCurrentAdmin && (
-                              <span className="shrink-0 rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-semibold text-amber-700 ring-1 ring-amber-200">
-                                Full Access (Protected)
-                              </span>
-                            )}
                           </div>
                         </td>
                         <td className="px-6 py-4">
@@ -576,7 +565,7 @@ function AdminPage() {
         )}
       </section>
 
-      <aside className="rounded-2xl border border-indigo-100 bg-indigo-50/70 p-4 sm:p-5">
+      <aside className="notebook-card rounded-2xl border-2 border-slate-800 bg-indigo-50/70 p-4 shadow-[3px_3px_0_0_#1e293b] sm:p-5">
         <div className="flex gap-3">
           <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-white text-indigo-600 shadow-sm">
             <Info aria-hidden="true" size={18} />

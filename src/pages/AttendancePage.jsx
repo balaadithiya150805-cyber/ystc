@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
+  BookOpen,
   ChevronLeft,
   ChevronRight,
   Clipboard,
@@ -23,6 +24,7 @@ import {
   getNextAttendanceStatus,
 } from '../constants/attendanceStatuses.js'
 import { ATTENDANCE_SESSIONS } from '../constants/attendanceSessions.js'
+import { getDailyQuote } from '../constants/dailyQuotes.js'
 import { STANDARDS } from '../constants/standards.js'
 import { useToast } from '../context/ToastContext.jsx'
 import { useAuth } from '../context/useAuth.js'
@@ -102,6 +104,44 @@ function readWhatsappNumber() {
     console.error('Unable to read the saved WhatsApp number:', error)
     return ''
   }
+}
+
+function QuoteOfTheDay() {
+  const [quoteDate, setQuoteDate] = useState(() => new Date())
+
+  useEffect(() => {
+    let timerId
+    const scheduleMidnightUpdate = () => {
+      const now = new Date()
+      const nextMidnight = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate() + 1,
+      )
+
+      timerId = window.setTimeout(() => {
+        setQuoteDate(new Date())
+        scheduleMidnightUpdate()
+      }, Math.max(1, nextMidnight.getTime() - now.getTime()))
+    }
+
+    scheduleMidnightUpdate()
+    return () => window.clearTimeout(timerId)
+  }, [])
+
+  return (
+    <aside
+      aria-label="Quote of the day"
+      className="notebook-card notebook-quote-card w-full rounded-2xl border-2 border-slate-800 bg-[#FDF8EC] px-5 py-3 shadow-[3px_3px_0_0_#1e293b] sm:max-w-sm"
+    >
+      <span className="inline-flex rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[10px] font-bold tracking-[0.16em] text-amber-800">
+        QUOTE OF THE DAY
+      </span>
+      <blockquote className="mt-2 text-sm font-bold leading-6 text-slate-800">
+        “{getDailyQuote(quoteDate)}”
+      </blockquote>
+    </aside>
+  )
 }
 
 function AttendancePage() {
@@ -877,16 +917,19 @@ function AttendancePage() {
         </div>
       )}
 
-      <header className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 lg:flex-row lg:items-center lg:justify-between">
-        <div>
-          <h2 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
-            Monthly Attendance
-          </h2>
-          <p className="mt-1 text-sm text-slate-500">
-            Track daily attendance for {monthLabel}.
-          </p>
+      <header className="notebook-card flex flex-col gap-5 rounded-2xl border-2 border-slate-800 bg-white p-4 shadow-[3px_3px_0_0_#1e293b] sm:p-5">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <h2 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+              Monthly Attendance
+            </h2>
+            <p className="mt-1 text-sm text-slate-500">
+              Track daily attendance for {monthLabel}.
+            </p>
+          </div>
+          <QuoteOfTheDay />
         </div>
-        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+        <div className="flex flex-col gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
           <div
             role="group"
             aria-label="Attendance view"
@@ -966,7 +1009,7 @@ function AttendancePage() {
 
       <section
         aria-label="Attendance filters and controls"
-        className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5"
+        className="notebook-card space-y-4 rounded-2xl border-2 border-slate-800 bg-white p-4 shadow-[3px_3px_0_0_#1e293b] sm:p-5"
       >
         <div className="grid gap-4 lg:grid-cols-[190px_minmax(0,1fr)_minmax(220px,280px)] lg:items-end">
           <label className="block">
@@ -992,10 +1035,10 @@ function AttendancePage() {
                   type="button"
                   aria-pressed={standardFilter === standard}
                   onClick={() => setStandardFilter(standard)}
-                  className={`shrink-0 rounded-full px-3 py-2 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 ${
+                  className={`notebook-filter-pill flex size-10 shrink-0 items-center justify-center rounded-full border-2 text-[11px] font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 ${
                     standardFilter === standard
-                      ? 'bg-indigo-600 text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      ? 'is-selected'
+                      : ''
                   }`}
                 >
                   {standard}
@@ -1168,7 +1211,7 @@ function AttendancePage() {
       <div
         role="group"
         aria-label="Attendance status legend"
-        className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm"
+        className="notebook-card flex flex-wrap items-center gap-2 rounded-2xl border-2 border-slate-800 bg-white px-4 py-3 shadow-[3px_3px_0_0_#1e293b]"
       >
         <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
           Status legend
@@ -1176,16 +1219,17 @@ function AttendancePage() {
         {ATTENDANCE_STATUSES.map((status) => (
           <span
             key={status.code}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${status.softClassName}`}
+            className={`inline-flex items-center gap-1.5 rounded-full border-2 px-2.5 py-1 text-xs font-semibold ${status.softClassName}`}
           >
             <span className="font-bold">{status.code}</span>
             <span>{status.label}</span>
           </span>
         ))}
+        <BookOpen aria-hidden="true" size={18} className="ml-auto shrink-0 text-slate-400" />
       </div>
 
       {viewMode === 'daily' ? (
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <section className="notebook-card overflow-hidden rounded-2xl border-2 border-slate-800 bg-white shadow-[3px_3px_0_0_#1e293b]">
           <div className="border-b border-slate-200 px-4 py-4 sm:px-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -1283,7 +1327,7 @@ function AttendancePage() {
           ) : null}
         </section>
       ) : (
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <section className="notebook-card overflow-hidden rounded-2xl border-2 border-slate-800 bg-white shadow-[3px_3px_0_0_#1e293b]">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-4 sm:px-5">
             <div>
               <h3 className="font-semibold text-slate-900">Monthly attendance sheet</h3>

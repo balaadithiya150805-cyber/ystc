@@ -45,6 +45,60 @@ body {
   min-height: 100svh;
 }
 
+html:not(.dark) #root > div.min-h-screen {
+  background-image:
+    linear-gradient(to right, rgb(148 163 184 / 8%) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(148 163 184 / 8%) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.notebook-card,
+.notebook-quote-card {
+  box-shadow: 3px 3px 0 0 #1e293b;
+}
+
+.notebook-filter-pill {
+  border-color: #cbd5e1;
+  background-color: #fff;
+  color: #334155;
+}
+
+.notebook-filter-pill:hover {
+  background-color: #f1f5f9;
+}
+
+.notebook-filter-pill.is-selected {
+  border-color: #047857;
+  background-color: #d1fae5;
+  color: #065f46;
+}
+
+html.dark .notebook-card,
+html.dark .notebook-quote-card {
+  border-color: #475569;
+  box-shadow: 3px 3px 0 0 #020617;
+}
+
+html.dark .notebook-quote-card {
+  background-color: #1e293b;
+}
+
+html.dark .notebook-filter-pill {
+  border-color: #475569;
+  background-color: #1e293b;
+  color: #cbd5e1;
+}
+
+html.dark .notebook-filter-pill:hover {
+  background-color: #334155;
+}
+
+html.dark .notebook-filter-pill.is-selected {
+  border-color: #10b981;
+  background-color: #064e3b;
+  color: #a7f3d0;
+}
+
 button,
 a,
 input,

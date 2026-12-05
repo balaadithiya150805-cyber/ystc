@@ -12,6 +12,21 @@ const tabs = [
   { id: 'admin', label: 'Admin Panel', icon: Settings2 },
 ]
 
+const tabPalette = {
+  attendance: {
+    inactive: 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100',
+    active: 'border-emerald-400 bg-emerald-100 text-emerald-800 shadow-sm',
+  },
+  students: {
+    inactive: 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100',
+    active: 'border-amber-400 bg-amber-100 text-amber-800 shadow-sm',
+  },
+  admin: {
+    inactive: 'border-sky-200 bg-sky-50 text-sky-800 hover:bg-sky-100',
+    active: 'border-sky-400 bg-sky-100 text-sky-800 shadow-sm',
+  },
+}
+
 function getInitials(name) {
   const words = name.trim().split(/\s+/).filter(Boolean)
   return words.length > 1
@@ -36,6 +51,7 @@ function Navbar({ activePage, onNavigate, isAdmin, canEdit, canViewFees, profile
   const renderTabs = (mobile = false) =>
     visibleTabs.map(({ id, label, icon: Icon }) => {
       const isActive = activePage === id
+      const palette = tabPalette[id]
 
       return (
         <button
@@ -45,21 +61,16 @@ function Navbar({ activePage, onNavigate, isAdmin, canEdit, canViewFees, profile
           aria-current={isActive ? 'page' : undefined}
           className={
             mobile
-              ? `relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] font-semibold transition-colors ${
-                  isActive ? 'text-indigo-700' : 'text-slate-500 hover:text-slate-800'
+              ? `relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-full border px-2 py-2 text-[11px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700 ${
+                  isActive ? palette.active : palette.inactive
                 }`
-              : `inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition-all ${
-                  isActive
-                    ? 'bg-white text-indigo-700 shadow-sm ring-1 ring-slate-200/80'
-                    : 'text-slate-500 hover:bg-white/70 hover:text-slate-800'
+              : `inline-flex items-center gap-2 rounded-full border px-4 py-2.5 text-sm font-semibold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700 ${
+                  isActive ? palette.active : palette.inactive
                 }`
           }
         >
           <Icon aria-hidden="true" size={mobile ? 21 : 17} strokeWidth={isActive ? 2.2 : 1.9} />
           <span className={mobile ? 'truncate' : ''}>{label}</span>
-          {mobile && isActive && (
-            <span className="absolute bottom-1 h-0.5 w-5 rounded-full bg-indigo-600" />
-          )}
         </button>
       )
     })
@@ -110,7 +121,7 @@ function Navbar({ activePage, onNavigate, isAdmin, canEdit, canViewFees, profile
 
             <nav
               aria-label="Main navigation"
-              className="flex items-center rounded-xl bg-slate-100/80 p-1"
+              className="flex items-center gap-1.5"
             >
               {renderTabs()}
             </nav>

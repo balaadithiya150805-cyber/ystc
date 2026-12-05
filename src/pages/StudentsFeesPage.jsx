@@ -18,11 +18,16 @@ import { useToast } from '../context/ToastContext.jsx'
 import { useAuth } from '../context/useAuth.js'
 import { saveCsvToGoogleDrive } from '../lib/saveCsvToGoogleDrive.js'
 import { supabase } from '../lib/supabase.js'
+import { isDriveSyncConfigured, syncStudentsToDrive } from '../utils/driveSync.js'
 import {
   createCsvContent,
   downloadCsvContent,
   sanitizeFilenamePart,
 } from '../utils/exportCsv.js'
+
+const STUDENT_STANDARDS = STANDARDS.slice(STANDARDS.indexOf('6th'))
+const STUDENT_SELECT_FIELDS =
+  'id, name, standard, father_name, mobile_number, additional_mobile_number, is_active, created_at'
 
 function getCurrentMonth() {
   const now = new Date()
@@ -43,6 +48,57 @@ function getFeeValues(fee) {
     amount_paid: String(fee?.amount_paid ?? 0),
     paid_date: fee?.paid_date ?? '',
   }
+}
+
+function validateStudentForm(form) {
+  const errors = {}
+  if (!form.name.trim()) errors.name = 'Student name is required.'
+  if (!STUDENT_STANDARDS.includes(form.standard)) {
+    errors.standard = 'Choose a standard from 6th to 12th.'
+  }
+  if (!form.fatherName.trim()) errors.fatherName = 'Father name is required.'
+  if (!/^\d{10}$/.test(form.mobileNumber)) {
+    errors.mobileNumber = 'Enter a valid 10-digit mobile number.'
+  }
+  if (form.additionalMobileNumber && !/^\d{10}$/.test(form.additionalMobileNumber)) {
+    errors.additionalMobileNumber = 'Enter a valid 10-digit number or leave this blank.'
+  }
+  return errors
+}
+
+function StudentContactDetails({ student }) {
+  return (
+    <div className="mt-2 space-y-1 text-xs leading-5 text-slate-500">
+      <p>
+        <span className="font-medium text-slate-600">Father:</span>{' '}
+        {student.father_name || '—'}
+      </p>
+      <div className="flex flex-wrap gap-x-3 gap-y-1">
+        <span className="font-medium text-slate-600">Mobile:</span>
+        {student.mobile_number ? (
+          <a
+            href={`tel:${student.mobile_number}`}
+            className="text-indigo-700 hover:underline"
+          >
+            {student.mobile_number}
+          </a>
+        ) : (
+          <span>—</span>
+        )}
+        {student.additional_mobile_number && (
+          <>
+            <span className="font-medium text-slate-600">Additional:</span>
+            <a
+              href={`tel:${student.additional_mobile_number}`}
+              className="text-indigo-700 hover:underline"
+            >
+              {student.additional_mobile_number}
+            </a>
+          </>
+        )}
+      </div>
+    </div>
+  )
 }
 
 function formatCurrency(amount) {
@@ -159,7 +215,7 @@ function SummaryCard({ label, value, tone = 'slate', icon: Icon }) {
   }
 
   return (
-    <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+    <article className="notebook-card rounded-2xl border-2 border-slate-800 bg-white p-4 shadow-[3px_3px_0_0_#1e293b] sm:p-5">
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm font-medium text-slate-500">{label}</p>
         <span className={`flex size-9 items-center justify-center rounded-xl ${tones[tone]}`}>
@@ -193,11 +249,20 @@ function StudentsFeesPage() {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false)
   const [pendingRemoveStudent, setPendingRemoveStudent] = useState(null)
   const [pendingRestoreStudent, setPendingRestoreStudent] = useState(null)
-  const [newStudentName, setNewStudentName] = useState('')
-  const [newStudentStandard, setNewStudentStandard] = useState(STANDARDS[0])
-  const [isAddingStudent, setIsAddingStudent] = useState(false)
+  const [editingStudent, setEditingStudent] = useState(null)
+  const [studentForm, setStudentForm] = useState({
+    name: '',
+    standard: STUDENT_STANDARDS[0],
+    fatherName: '',
+    mobileNumber: '',
+    additionalMobileNumber: '',
+  })
+  const [hasSubmittedStudentForm, setHasSubmittedStudentForm] = useState(false)
+  const [isSavingStudent, setIsSavingStudent] = useState(false)
+  const [isSyncingStudents, setIsSyncingStudents] = useState(false)
   const [isSavingToDrive, setIsSavingToDrive] = useState(false)
   const addStudentInputRef = useRef(null)
+  const studentFormErrors = hasSubmittedStudentForm ? validateStudentForm(studentForm) : {}
 
   useEffect(() => {
     draftFeesRef.current = draftFees
@@ -265,7 +330,7 @@ function StudentsFeesPage() {
       try {
         let studentsQuery = supabase
           .from('students')
-          .select('id, name, standard, is_active, created_at')
+          .select(STUDENT_SELECT_FIELDS)
           .order('name', { ascending: true })
 
         if (!showRemoved) {
@@ -310,12 +375,15 @@ function StudentsFeesPage() {
     if (!isAddModalOpen) return undefined
 
     const handleKeyDown = (event) => {
-      if (event.key === 'Escape' && !isAddingStudent) setIsAddModalOpen(false)
+      if (event.key === 'Escape' && !isSavingStudent) {
+        setIsAddModalOpen(false)
+        setEditingStudent(null)
+      }
     }
     window.addEventListener('keydown', handleKeyDown)
     addStudentInputRef.current?.focus()
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isAddModalOpen, isAddingStudent])
+  }, [isAddModalOpen, isSavingStudent])
 
   const feeByStudent = useMemo(
     () => new Map(fees.map((fee) => [fee.student_id, fee])),
@@ -328,9 +396,17 @@ function StudentsFeesPage() {
     return students.filter((student) => {
       const matchesStandard =
         standardFilter === 'All' || student.standard === standardFilter
-      const matchesName =
-        !normalizedSearch || student.name.toLocaleLowerCase().includes(normalizedSearch)
-      return matchesStandard && matchesName
+      const matchesSearch =
+        !normalizedSearch ||
+        [
+          student.name,
+          student.father_name,
+          student.mobile_number,
+          student.additional_mobile_number,
+        ]
+          .filter(Boolean)
+          .some((value) => value.toLocaleLowerCase().includes(normalizedSearch))
+      return matchesStandard && matchesSearch
     })
   }, [students, standardFilter, searchText])
 
@@ -459,37 +535,137 @@ function StudentsFeesPage() {
     }
   }
 
-  const addStudent = async (event) => {
+  const fetchAllStudents = async () => {
+    if (!supabase) {
+      throw new Error('Supabase is not configured. Check your .env file.')
+    }
+
+    const { data, error } = await supabase
+      .from('students')
+      .select(STUDENT_SELECT_FIELDS)
+      .order('standard', { ascending: true })
+      .order('name', { ascending: true })
+
+    if (error) throw error
+    return data ?? []
+  }
+
+  const syncUpdatedStudentsInBackground = async (savedMessage) => {
+    try {
+      const allStudents = await fetchAllStudents()
+      setStudents(
+        showRemoved ? allStudents : allStudents.filter((student) => student.is_active),
+      )
+
+      const result = await syncStudentsToDrive(allStudents)
+      if (result.skipped) {
+        toast.success(savedMessage)
+        return
+      }
+
+      toast.success('Student saved and synced to Google Drive')
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Unable to sync students to Google Drive.'
+      toast.info(`Saved in database, but Google Drive sync failed: ${message}`)
+    }
+  }
+
+  const openStudentForm = (student = null) => {
+    setEditingStudent(student)
+    setStudentForm({
+      name: student?.name ?? '',
+      standard: STUDENT_STANDARDS.includes(student?.standard)
+        ? student.standard
+        : STUDENT_STANDARDS[0],
+      fatherName: student?.father_name ?? '',
+      mobileNumber: student?.mobile_number ?? '',
+      additionalMobileNumber: student?.additional_mobile_number ?? '',
+    })
+    setHasSubmittedStudentForm(false)
+    setErrorMessage('')
+    setIsAddModalOpen(true)
+  }
+
+  const updateStudentForm = (field, value) => {
+    setStudentForm((currentForm) => ({ ...currentForm, [field]: value }))
+  }
+
+  const saveStudent = async (event) => {
     event.preventDefault()
     if (!canEdit || !supabase) return
 
-    const name = newStudentName.trim()
-    if (!name) {
-      setErrorMessage('Enter the student’s full name.')
-      return
+    setHasSubmittedStudentForm(true)
+    if (Object.keys(validateStudentForm(studentForm)).length > 0) return
+
+    const name = studentForm.name.trim()
+    const wasEditing = Boolean(editingStudent)
+    const studentData = {
+      name,
+      standard: studentForm.standard,
+      father_name: studentForm.fatherName.trim(),
+      mobile_number: studentForm.mobileNumber,
+      additional_mobile_number: studentForm.additionalMobileNumber || null,
     }
 
-    setIsAddingStudent(true)
+    setIsSavingStudent(true)
     setErrorMessage('')
 
     try {
-      const { error } = await supabase
-        .from('students')
-        .insert({ name, standard: newStudentStandard, is_active: true })
+      let studentMutation = supabase.from('students')
+      if (editingStudent) {
+        studentMutation = studentMutation
+          .update(studentData)
+          .eq('id', editingStudent.id)
+      } else {
+        studentMutation = studentMutation.insert({
+          ...studentData,
+          is_active: true,
+        })
+      }
+
+      const { data, error } = await studentMutation
+        .select('id')
+        .maybeSingle()
 
       if (error) throw error
+      if (!data) throw new Error('No student was saved. Refresh the list and try again.')
 
       setIsAddModalOpen(false)
-      setNewStudentName('')
-      setNewStudentStandard(STANDARDS[0])
+      setEditingStudent(null)
       setRefreshVersion((version) => version + 1)
-      toast.success(`${name} has been added.`)
+      void syncUpdatedStudentsInBackground(
+        wasEditing ? `${name} has been updated.` : `${name} has been added.`,
+      )
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unable to add this student.'
+      const message = error instanceof Error ? error.message : 'Unable to save this student.'
       setErrorMessage(message)
       toast.error(message)
     } finally {
-      setIsAddingStudent(false)
+      setIsSavingStudent(false)
+    }
+  }
+
+  const syncAllStudentsToDrive = async () => {
+    if (!canEdit || isSyncingStudents) return
+
+    setIsSyncingStudents(true)
+    try {
+      const allStudents = await fetchAllStudents()
+      const result = await syncStudentsToDrive(allStudents)
+      if (result.skipped) {
+        toast.info('Google Drive sync is not configured.')
+        return
+      }
+      toast.success(
+        `Synced ${result.count ?? allStudents.length} students to Google Drive.`,
+      )
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : 'Unable to sync students to Google Drive.',
+      )
+    } finally {
+      setIsSyncingStudents(false)
     }
   }
 
@@ -534,7 +710,8 @@ function StudentsFeesPage() {
           currentStudents.filter((currentStudent) => currentStudent.id !== student.id),
         )
       }
-      toast.success(
+      setRefreshVersion((version) => version + 1)
+      void syncUpdatedStudentsInBackground(
         isActive
           ? `${student.name} has been restored.`
           : `${student.name} has been removed from active students.`,
@@ -573,6 +750,9 @@ function StudentsFeesPage() {
       'S.No',
       'Student Name',
       'Standard',
+      'Father Name',
+      'Mobile Number',
+      'Additional Mobile Number',
       'Month',
       'Fee Status',
       'Amount Paid (INR)',
@@ -585,6 +765,9 @@ function StudentsFeesPage() {
         index + 1,
         student.name,
         student.standard,
+        student.father_name || '-',
+        student.mobile_number || '-',
+        student.additional_mobile_number || '-',
         monthYear,
         fee?.status ?? 'Not Paid',
         Number(fee?.amount_paid) || 0,
@@ -598,6 +781,9 @@ function StudentsFeesPage() {
       `Total Students: ${summary.total}`,
       `Paid Count: ${summary.paid}`,
       `Not Paid Count: ${summary.notPaid}`,
+      '',
+      '',
+      '',
       'Total Collected (INR)',
       summary.amount,
       '',
@@ -654,7 +840,7 @@ function StudentsFeesPage() {
 
   if (!canViewFees) {
     return (
-      <section className="rounded-2xl border border-amber-200 bg-white p-6 shadow-sm sm:p-8">
+      <section className="notebook-card rounded-2xl border-2 border-slate-800 bg-white p-6 shadow-[3px_3px_0_0_#1e293b] sm:p-8">
         <h3 className="text-lg font-semibold text-slate-900">Access Restricted</h3>
         <p className="mt-2 text-sm leading-6 text-slate-600">
           — Contact Admin to enable Fees access.
@@ -673,7 +859,7 @@ function StudentsFeesPage() {
 
       <section
         aria-label="Student filters and controls"
-        className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5"
+        className="notebook-card space-y-4 rounded-2xl border-2 border-slate-800 bg-white p-4 shadow-[3px_3px_0_0_#1e293b] sm:p-5"
       >
         <div className="grid gap-4 lg:grid-cols-[190px_minmax(0,1fr)] lg:items-end">
           <label className="block">
@@ -700,10 +886,10 @@ function StudentsFeesPage() {
                   type="button"
                   aria-pressed={standardFilter === standard}
                   onClick={() => setStandardFilter(standard)}
-                  className={`shrink-0 rounded-full px-3 py-2 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 ${
+                  className={`notebook-filter-pill flex size-10 shrink-0 items-center justify-center rounded-full border-2 text-[11px] font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 ${
                     standardFilter === standard
-                      ? 'bg-indigo-600 text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      ? 'is-selected'
+                      : ''
                   }`}
                 >
                   {standard}
@@ -715,7 +901,7 @@ function StudentsFeesPage() {
 
         <div className="flex flex-col gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:items-center">
           <label className="block">
-            <span className="sr-only">Student name</span>
+            <span className="sr-only">Student name, father name, or mobile number</span>
             <span className="relative block sm:min-w-64">
               <Search
                 aria-hidden="true"
@@ -726,7 +912,7 @@ function StudentsFeesPage() {
                 type="search"
                 value={searchText}
                 onChange={(event) => setSearchText(event.target.value)}
-                placeholder="Search students"
+                placeholder="Search name, father, or mobile"
                 className="w-full rounded-xl border border-slate-300 py-2.5 pl-9 pr-10 text-sm text-slate-700 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
               />
               {searchText && (
@@ -773,6 +959,21 @@ function StudentsFeesPage() {
             <Download aria-hidden="true" size={16} />
             Export Excel / CSV
           </button>
+          {canEdit && isDriveSyncConfigured() && (
+            <button
+              type="button"
+              onClick={() => void syncAllStudentsToDrive()}
+              disabled={isSyncingStudents}
+              className="inline-flex items-center justify-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2.5 text-xs font-semibold text-indigo-800 shadow-sm transition hover:bg-indigo-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
+            >
+              {isSyncingStudents ? (
+                <LoaderCircle aria-hidden="true" size={16} className="animate-spin" />
+              ) : (
+                <CloudUpload aria-hidden="true" size={16} />
+              )}
+              {isSyncingStudents ? 'Syncing…' : 'Sync to Drive'}
+            </button>
+          )}
           <button
             type="button"
             onClick={saveFeeRecordsToDrive}
@@ -790,10 +991,7 @@ function StudentsFeesPage() {
           {canEdit && (
             <button
               type="button"
-              onClick={() => {
-                setErrorMessage('')
-                setIsAddModalOpen(true)
-              }}
+              onClick={() => openStudentForm()}
               className="inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
             >
               <Plus aria-hidden="true" size={17} />
@@ -841,7 +1039,7 @@ function StudentsFeesPage() {
                 icon={IndianRupee}
               />
             </div>
-            <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-4">
+            <div className="notebook-card mt-4 rounded-2xl border-2 border-slate-800 bg-white p-4 shadow-[3px_3px_0_0_#1e293b]">
               <div className="mb-2 flex items-center justify-between gap-3 text-xs">
                 <span className="font-semibold text-slate-600">Fee collection progress</span>
                 <span className="font-bold text-emerald-700">{paidPercentage}% paid</span>
@@ -864,7 +1062,7 @@ function StudentsFeesPage() {
         )}
       </section>
 
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <section className="notebook-card overflow-hidden rounded-2xl border-2 border-slate-800 bg-white shadow-[3px_3px_0_0_#1e293b]">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-4 sm:px-5">
           <div>
             <h3 className="font-semibold text-slate-900">Students &amp; fees</h3>
@@ -901,10 +1099,7 @@ function StudentsFeesPage() {
               !searchText.trim() && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setErrorMessage('')
-                    setIsAddModalOpen(true)
-                  }}
+                  onClick={() => openStudentForm()}
                   className="mt-4 inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700"
                 >
                   <Plus aria-hidden="true" size={17} />
@@ -925,6 +1120,7 @@ function StudentsFeesPage() {
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <h4 className="break-words font-semibold text-slate-900">{student.name}</h4>
+                        <StudentContactDetails student={student} />
                         <div className="mt-1.5 flex flex-wrap items-center gap-2">
                           <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700">
                             {student.standard}
@@ -943,14 +1139,24 @@ function StudentsFeesPage() {
                         </div>
                       </div>
                       {canEdit ? (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => void setStudentActive(student, !student.is_active)}
-                          className="shrink-0 rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                        >
-                          {isBusy ? 'Saving…' : student.is_active ? 'Remove' : 'Restore'}
-                        </button>
+                        <div className="flex shrink-0 flex-col gap-2">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => openStudentForm(student)}
+                            className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void setStudentActive(student, !student.is_active)}
+                            className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                          >
+                            {isBusy ? 'Saving…' : student.is_active ? 'Remove' : 'Restore'}
+                          </button>
+                        </div>
                       ) : null}
                     </div>
 
@@ -987,7 +1193,7 @@ function StudentsFeesPage() {
             </div>
 
             <div className="hidden overflow-x-auto md:block">
-              <table className="w-full min-w-[850px] text-left text-sm">
+              <table className="w-full min-w-[1000px] text-left text-sm">
                 <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                   <tr>
                     <th scope="col" className="px-5 py-3 font-semibold">Student</th>
@@ -1005,6 +1211,7 @@ function StudentsFeesPage() {
                       <tr key={student.id} className={dirty ? 'bg-amber-50/60' : ''}>
                         <td className="px-5 py-4">
                           <p className="font-semibold text-slate-900">{student.name}</p>
+                          <StudentContactDetails student={student} />
                           <div className="mt-1.5 flex items-center gap-2">
                             <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700">
                               {student.standard}
@@ -1035,6 +1242,16 @@ function StudentsFeesPage() {
                         </td>
                         <td className="px-5 py-4">
                           <div className="flex items-center justify-end gap-2">
+                            {canEdit && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => openStudentForm(student)}
+                                className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
+                              >
+                                Edit
+                              </button>
+                            )}
                             {canEdit && (
                               <button
                                 type="button"
@@ -1079,31 +1296,37 @@ function StudentsFeesPage() {
         <div
           className="modal-backdrop fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/45 px-4 py-8 backdrop-blur-[2px]"
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !isAddingStudent) {
+            if (event.target === event.currentTarget && !isSavingStudent) {
               setIsAddModalOpen(false)
+              setEditingStudent(null)
             }
           }}
         >
           <section
             role="dialog"
             aria-modal="true"
-            aria-labelledby="add-student-title"
-            className="modal-panel w-full max-w-md rounded-3xl border border-white/70 bg-white p-5 shadow-2xl shadow-slate-950/20 sm:p-6"
+            aria-labelledby="student-form-title"
+            className="modal-panel max-h-[calc(100vh-4rem)] w-full max-w-md overflow-y-auto rounded-3xl border border-white/70 bg-white p-5 shadow-2xl shadow-slate-950/20 sm:p-6"
           >
             <div className="mb-5 flex items-start justify-between gap-3">
               <div>
-                <h3 id="add-student-title" className="text-lg font-bold text-slate-900">
-                  Add Student
+                <h3 id="student-form-title" className="text-lg font-bold text-slate-900">
+                  {editingStudent ? 'Edit Student' : 'Add Student'}
                 </h3>
                 <p className="mt-1 text-sm text-slate-500">
-                  Add a student to the active student list.
+                  {editingStudent
+                    ? 'Update the student’s details.'
+                    : 'Add a student to the active student list.'}
                 </p>
               </div>
               <button
                 type="button"
-                disabled={isAddingStudent}
-                onClick={() => setIsAddModalOpen(false)}
-                aria-label="Close add student form"
+                disabled={isSavingStudent}
+                onClick={() => {
+                  setIsAddModalOpen(false)
+                  setEditingStudent(null)
+                }}
+                aria-label="Close student form"
                 className="rounded-xl p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 disabled:opacity-50"
               >
                 <X aria-hidden="true" size={19} />
@@ -1128,20 +1351,31 @@ function StudentsFeesPage() {
               </div>
             )}
 
-            <form onSubmit={addStudent} className="space-y-4">
+            <form onSubmit={saveStudent} noValidate className="space-y-4">
               <label className="block">
                 <span className="mb-1.5 block text-sm font-medium text-slate-700">
-                  Student Full Name
+                  Student Name
                 </span>
                 <input
                   type="text"
                   required
                   ref={addStudentInputRef}
-                  value={newStudentName}
-                  onChange={(event) => setNewStudentName(event.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-3 text-sm text-slate-900 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
+                  value={studentForm.name}
+                  onChange={(event) => updateStudentForm('name', event.target.value)}
+                  aria-invalid={Boolean(studentFormErrors.name)}
+                  aria-describedby={studentFormErrors.name ? 'student-name-error' : undefined}
+                  className={`w-full rounded-xl border px-3.5 py-3 text-sm text-slate-900 outline-none focus:ring-4 focus:ring-indigo-100 ${
+                    studentFormErrors.name
+                      ? 'border-rose-400 focus:border-rose-500'
+                      : 'border-slate-300 focus:border-indigo-500'
+                  }`}
                   placeholder="Enter full name"
                 />
+                {studentFormErrors.name && (
+                  <span id="student-name-error" className="mt-1 block text-xs text-rose-700">
+                    {studentFormErrors.name}
+                  </span>
+                )}
               </label>
 
               <label className="block">
@@ -1149,36 +1383,152 @@ function StudentsFeesPage() {
                   Standard
                 </span>
                 <select
-                  value={newStudentStandard}
-                  onChange={(event) => setNewStudentStandard(event.target.value)}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-sm text-slate-900 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
+                  required
+                  value={studentForm.standard}
+                  onChange={(event) => updateStudentForm('standard', event.target.value)}
+                  aria-invalid={Boolean(studentFormErrors.standard)}
+                  aria-describedby={studentFormErrors.standard ? 'student-standard-error' : undefined}
+                  className={`w-full rounded-xl border bg-white px-3.5 py-3 text-sm text-slate-900 outline-none focus:ring-4 focus:ring-indigo-100 ${
+                    studentFormErrors.standard
+                      ? 'border-rose-400 focus:border-rose-500'
+                      : 'border-slate-300 focus:border-indigo-500'
+                  }`}
                 >
-                  {STANDARDS.map((standard) => (
+                  {STUDENT_STANDARDS.map((standard) => (
                     <option key={standard} value={standard}>
                       {standard}
                     </option>
                   ))}
                 </select>
+                {studentFormErrors.standard && (
+                  <span id="student-standard-error" className="mt-1 block text-xs text-rose-700">
+                    {studentFormErrors.standard}
+                  </span>
+                )}
+              </label>
+
+              <label className="block">
+                <span className="mb-1.5 block text-sm font-medium text-slate-700">
+                  Father Name
+                </span>
+                <input
+                  type="text"
+                  required
+                  value={studentForm.fatherName}
+                  onChange={(event) => updateStudentForm('fatherName', event.target.value)}
+                  aria-invalid={Boolean(studentFormErrors.fatherName)}
+                  aria-describedby={studentFormErrors.fatherName ? 'father-name-error' : undefined}
+                  className={`w-full rounded-xl border px-3.5 py-3 text-sm text-slate-900 outline-none focus:ring-4 focus:ring-indigo-100 ${
+                    studentFormErrors.fatherName
+                      ? 'border-rose-400 focus:border-rose-500'
+                      : 'border-slate-300 focus:border-indigo-500'
+                  }`}
+                  placeholder="Enter father’s name"
+                />
+                {studentFormErrors.fatherName && (
+                  <span id="father-name-error" className="mt-1 block text-xs text-rose-700">
+                    {studentFormErrors.fatherName}
+                  </span>
+                )}
+              </label>
+
+              <label className="block">
+                <span className="mb-1.5 block text-sm font-medium text-slate-700">
+                  Mobile Number
+                </span>
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  autoComplete="tel-national"
+                  maxLength={10}
+                  required
+                  value={studentForm.mobileNumber}
+                  onChange={(event) =>
+                    updateStudentForm(
+                      'mobileNumber',
+                      event.target.value.replace(/\D/g, ''),
+                    )
+                  }
+                  aria-invalid={Boolean(studentFormErrors.mobileNumber)}
+                  aria-describedby={studentFormErrors.mobileNumber ? 'mobile-number-error' : undefined}
+                  className={`w-full rounded-xl border px-3.5 py-3 text-sm text-slate-900 outline-none focus:ring-4 focus:ring-indigo-100 ${
+                    studentFormErrors.mobileNumber
+                      ? 'border-rose-400 focus:border-rose-500'
+                      : 'border-slate-300 focus:border-indigo-500'
+                  }`}
+                  placeholder="10-digit mobile number"
+                />
+                {studentFormErrors.mobileNumber && (
+                  <span id="mobile-number-error" className="mt-1 block text-xs text-rose-700">
+                    {studentFormErrors.mobileNumber}
+                  </span>
+                )}
+              </label>
+
+              <label className="block">
+                <span className="mb-1.5 block text-sm font-medium text-slate-700">
+                  Additional Mobile Number <span className="font-normal text-slate-500">(Optional)</span>
+                </span>
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  autoComplete="tel-national"
+                  maxLength={10}
+                  value={studentForm.additionalMobileNumber}
+                  onChange={(event) =>
+                    updateStudentForm(
+                      'additionalMobileNumber',
+                      event.target.value.replace(/\D/g, ''),
+                    )
+                  }
+                  aria-invalid={Boolean(studentFormErrors.additionalMobileNumber)}
+                  aria-describedby={
+                    studentFormErrors.additionalMobileNumber
+                      ? 'additional-mobile-number-error'
+                      : undefined
+                  }
+                  className={`w-full rounded-xl border px-3.5 py-3 text-sm text-slate-900 outline-none focus:ring-4 focus:ring-indigo-100 ${
+                    studentFormErrors.additionalMobileNumber
+                      ? 'border-rose-400 focus:border-rose-500'
+                      : 'border-slate-300 focus:border-indigo-500'
+                  }`}
+                  placeholder="10-digit mobile number (optional)"
+                />
+                {studentFormErrors.additionalMobileNumber && (
+                  <span
+                    id="additional-mobile-number-error"
+                    className="mt-1 block text-xs text-rose-700"
+                  >
+                    {studentFormErrors.additionalMobileNumber}
+                  </span>
+                )}
               </label>
 
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  disabled={isAddingStudent}
-                  onClick={() => setIsAddModalOpen(false)}
+                  disabled={isSavingStudent}
+                  onClick={() => {
+                    setIsAddModalOpen(false)
+                    setEditingStudent(null)
+                  }}
                   className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={isAddingStudent}
+                  disabled={isSavingStudent}
                   className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-60"
                 >
-                  {isAddingStudent && (
+                  {isSavingStudent && (
                     <LoaderCircle aria-hidden="true" className="animate-spin" size={16} />
                   )}
-                  Add Student
+                  {isSavingStudent
+                    ? 'Saving…'
+                    : editingStudent
+                      ? 'Save Changes'
+                      : 'Add Student'}
                 </button>
               </div>
             </form>
