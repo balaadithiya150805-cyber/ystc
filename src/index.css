@@ -34,6 +34,25 @@ html {
   scroll-behavior: smooth;
 }
 
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+/* Keep body and root from creating sticky scroll containers for mobile navigation. */
+body,
+#root {
+  overflow-x: clip;
+}
+
 body {
   margin: 0;
   min-width: 320px;
@@ -42,7 +61,10 @@ body {
 }
 
 #root {
+  width: 100%;
+  max-width: 100%;
   min-height: 100svh;
+  overflow-x: clip;
 }
 
 html:not(.dark) #root > div.min-h-screen {

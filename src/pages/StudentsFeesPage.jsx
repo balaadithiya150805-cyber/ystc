@@ -136,7 +136,7 @@ function FeeStatusBadge({ status }) {
 
 function FeeEditor({ values, onChange, disabled }) {
   return (
-    <div className="grid gap-3 sm:grid-cols-3 md:min-w-[26rem] md:gap-2">
+    <div className="grid w-full min-w-0 max-w-full gap-3 sm:grid-cols-3 md:min-w-[26rem] md:gap-2">
       <div role="group" aria-label="Fee status" className="flex items-center gap-1 rounded-xl bg-slate-100 p-1">
         {['Paid', 'Not Paid'].map((status) => {
           const isSelected = values.status === status
@@ -164,7 +164,7 @@ function FeeEditor({ values, onChange, disabled }) {
         })}
       </div>
 
-      <label className="relative block">
+      <label className="relative block w-full min-w-0 max-w-full">
         <span className="sr-only">Amount paid in rupees</span>
         <IndianRupee
           aria-hidden="true"
@@ -178,18 +178,18 @@ function FeeEditor({ values, onChange, disabled }) {
           value={values.amount_paid}
           onChange={(event) => onChange('amount_paid', event.target.value)}
           disabled={disabled}
-          className="w-full rounded-lg border border-slate-300 py-2 pl-8 pr-3 text-sm text-slate-700 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100 disabled:bg-slate-50"
+          className="w-full min-w-0 max-w-full rounded-lg border border-slate-300 py-2 pl-8 pr-3 text-sm text-slate-700 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100 disabled:bg-slate-50"
         />
       </label>
 
-      <label className="block">
+      <label className="block w-full min-w-0 max-w-full">
         <span className="sr-only">Paid date</span>
         <input
           type="date"
           value={values.paid_date}
           onChange={(event) => onChange('paid_date', event.target.value)}
           disabled={disabled}
-          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100 disabled:bg-slate-50"
+          className="w-full min-w-0 max-w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100 disabled:bg-slate-50"
         />
       </label>
     </div>
@@ -215,14 +215,14 @@ function SummaryCard({ label, value, tone = 'slate', icon: Icon }) {
   }
 
   return (
-    <article className="notebook-card rounded-2xl border-2 border-slate-800 bg-white p-4 shadow-[3px_3px_0_0_#1e293b] sm:p-5">
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-sm font-medium text-slate-500">{label}</p>
+    <article className="notebook-card w-full min-w-0 max-w-full rounded-2xl border-2 border-slate-800 bg-white p-3 shadow-[3px_3px_0_0_#1e293b] sm:p-5">
+      <div className="flex min-w-0 items-start justify-between gap-2 sm:items-center sm:gap-3">
+        <p className="min-w-0 break-words text-xs font-medium text-slate-500 sm:text-sm">{label}</p>
         <span className={`flex size-9 items-center justify-center rounded-xl ${tones[tone]}`}>
           <Icon aria-hidden="true" size={18} />
         </span>
       </div>
-      <p className="mt-3 text-2xl font-bold tracking-tight text-slate-900">{value}</p>
+      <p className="mt-3 min-w-0 text-xl font-bold tracking-tight text-slate-900 [overflow-wrap:anywhere] sm:text-2xl">{value}</p>
     </article>
   )
 }
@@ -840,7 +840,7 @@ function StudentsFeesPage() {
 
   if (!canViewFees) {
     return (
-      <section className="notebook-card rounded-2xl border-2 border-slate-800 bg-white p-6 shadow-[3px_3px_0_0_#1e293b] sm:p-8">
+      <section className="notebook-card w-full min-w-0 max-w-full rounded-2xl border-2 border-slate-800 bg-white p-6 shadow-[3px_3px_0_0_#1e293b] sm:p-8">
         <h3 className="text-lg font-semibold text-slate-900">Access Restricted</h3>
         <p className="mt-2 text-sm leading-6 text-slate-600">
           — Contact Admin to enable Fees access.
@@ -850,7 +850,7 @@ function StudentsFeesPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="w-full min-w-0 max-w-full space-y-6">
       {!canEdit && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
           <span className="font-semibold">View Only Mode:</span> Contact Admin to enable editing.
@@ -859,10 +859,10 @@ function StudentsFeesPage() {
 
       <section
         aria-label="Student filters and controls"
-        className="notebook-card space-y-4 rounded-2xl border-2 border-slate-800 bg-white p-4 shadow-[3px_3px_0_0_#1e293b] sm:p-5"
+        className="notebook-card w-full min-w-0 max-w-full space-y-4 rounded-2xl border-2 border-slate-800 bg-white p-4 shadow-[3px_3px_0_0_#1e293b] sm:p-5"
       >
-        <div className="grid gap-4 lg:grid-cols-[190px_minmax(0,1fr)] lg:items-end">
-          <label className="block">
+        <div className="grid w-full min-w-0 max-w-full gap-4 lg:grid-cols-[190px_minmax(0,1fr)] lg:items-end">
+          <label className="block w-full min-w-0 max-w-full">
             <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">
               Month &amp; year
             </span>
@@ -871,15 +871,15 @@ function StudentsFeesPage() {
               required
               value={monthYear}
               onChange={(event) => handleMonthChange(event.target.value)}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
+              className="w-full min-w-0 max-w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
             />
           </label>
 
-          <div>
+          <div className="w-full min-w-0 max-w-full">
             <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">
               Standard
             </span>
-            <div className="flex gap-1.5 overflow-x-auto pb-1">
+            <div className="flex w-full min-w-0 max-w-full flex-wrap gap-1.5 pb-1 sm:gap-2">
               {['All', ...STANDARDS].map((standard) => (
                 <button
                   key={standard}
@@ -899,10 +899,10 @@ function StudentsFeesPage() {
           </div>
         </div>
 
-        <div className="flex flex-col gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:items-center">
-          <label className="block">
+        <div className="flex w-full min-w-0 max-w-full flex-col gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:items-center">
+          <label className="block w-full min-w-0 max-w-full">
             <span className="sr-only">Student name, father name, or mobile number</span>
-            <span className="relative block sm:min-w-64">
+            <span className="relative block w-full min-w-0 max-w-full sm:min-w-64">
               <Search
                 aria-hidden="true"
                 size={17}
@@ -913,7 +913,7 @@ function StudentsFeesPage() {
                 value={searchText}
                 onChange={(event) => setSearchText(event.target.value)}
                 placeholder="Search name, father, or mobile"
-                className="w-full rounded-xl border border-slate-300 py-2.5 pl-9 pr-10 text-sm text-slate-700 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
+                className="w-full min-w-0 max-w-full rounded-xl border border-slate-300 py-2.5 pl-9 pr-10 text-sm text-slate-700 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
               />
               {searchText && (
                 <button
@@ -954,7 +954,7 @@ function StudentsFeesPage() {
             type="button"
             onClick={exportFeeRecords}
             disabled={loading || filteredStudents.length === 0}
-            className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
+            className="inline-flex w-full min-w-0 max-w-full items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto sm:text-sm"
           >
             <Download aria-hidden="true" size={16} />
             Export Excel / CSV
@@ -964,7 +964,7 @@ function StudentsFeesPage() {
               type="button"
               onClick={() => void syncAllStudentsToDrive()}
               disabled={isSyncingStudents}
-              className="inline-flex items-center justify-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2.5 text-xs font-semibold text-indigo-800 shadow-sm transition hover:bg-indigo-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
+              className="inline-flex w-full min-w-0 max-w-full items-center justify-center gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2.5 text-xs font-semibold text-sky-700 shadow-sm transition hover:bg-sky-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto sm:text-sm"
             >
               {isSyncingStudents ? (
                 <LoaderCircle aria-hidden="true" size={16} className="animate-spin" />
@@ -978,7 +978,7 @@ function StudentsFeesPage() {
             type="button"
             onClick={saveFeeRecordsToDrive}
             disabled={loading || filteredStudents.length === 0 || isSavingToDrive}
-            className="inline-flex items-center justify-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-xs font-semibold text-emerald-800 shadow-sm transition hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
+            className="inline-flex w-full min-w-0 max-w-full items-center justify-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-xs font-semibold text-emerald-800 shadow-sm transition hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto sm:text-sm"
           >
             {isSavingToDrive ? (
               <LoaderCircle aria-hidden="true" size={16} className="animate-spin" />
@@ -992,7 +992,7 @@ function StudentsFeesPage() {
             <button
               type="button"
               onClick={() => openStudentForm()}
-              className="inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+              className="inline-flex w-full min-w-0 max-w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 sm:w-auto"
             >
               <Plus aria-hidden="true" size={17} />
               Add Student
@@ -1028,7 +1028,7 @@ function StudentsFeesPage() {
           <Skeleton variant="cards" rows={4} />
         ) : (
           <>
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div className="grid w-full min-w-0 max-w-full grid-cols-2 gap-3 lg:grid-cols-4">
               <SummaryCard label="Total Students" value={summary.total} tone="indigo" icon={UsersRound} />
               <SummaryCard label="Paid Students" value={summary.paid} tone="emerald" icon={Check} />
               <SummaryCard label="Not Paid" value={summary.notPaid} tone="rose" icon={AlertCircle} />
@@ -1062,7 +1062,7 @@ function StudentsFeesPage() {
         )}
       </section>
 
-      <section className="notebook-card overflow-hidden rounded-2xl border-2 border-slate-800 bg-white shadow-[3px_3px_0_0_#1e293b]">
+      <section className="notebook-card w-full min-w-0 max-w-full overflow-hidden rounded-2xl border-2 border-slate-800 bg-white shadow-[3px_3px_0_0_#1e293b]">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-4 sm:px-5">
           <div>
             <h3 className="font-semibold text-slate-900">Students &amp; fees</h3>
@@ -1294,7 +1294,7 @@ function StudentsFeesPage() {
 
       {isAddModalOpen && canEdit && (
         <div
-          className="modal-backdrop fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/45 px-4 py-8 backdrop-blur-[2px]"
+          className="modal-backdrop fixed inset-0 z-[90] flex items-center justify-center overflow-y-auto bg-slate-950/45 px-4 py-4 backdrop-blur-[2px] sm:py-8"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget && !isSavingStudent) {
               setIsAddModalOpen(false)
@@ -1306,10 +1306,10 @@ function StudentsFeesPage() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="student-form-title"
-            className="modal-panel max-h-[calc(100vh-4rem)] w-full max-w-md overflow-y-auto rounded-3xl border border-white/70 bg-white p-5 shadow-2xl shadow-slate-950/20 sm:p-6"
+            className="modal-panel w-full min-w-0 max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain rounded-3xl border border-white/70 bg-white p-5 shadow-2xl shadow-slate-950/20 sm:max-w-md sm:p-6"
           >
             <div className="mb-5 flex items-start justify-between gap-3">
-              <div>
+              <div className="min-w-0">
                 <h3 id="student-form-title" className="text-lg font-bold text-slate-900">
                   {editingStudent ? 'Edit Student' : 'Add Student'}
                 </h3>
@@ -1364,7 +1364,7 @@ function StudentsFeesPage() {
                   onChange={(event) => updateStudentForm('name', event.target.value)}
                   aria-invalid={Boolean(studentFormErrors.name)}
                   aria-describedby={studentFormErrors.name ? 'student-name-error' : undefined}
-                  className={`w-full rounded-xl border px-3.5 py-3 text-sm text-slate-900 outline-none focus:ring-4 focus:ring-indigo-100 ${
+                  className={`w-full min-w-0 max-w-full rounded-xl border px-3.5 py-3 text-sm text-slate-900 outline-none focus:ring-4 focus:ring-indigo-100 ${
                     studentFormErrors.name
                       ? 'border-rose-400 focus:border-rose-500'
                       : 'border-slate-300 focus:border-indigo-500'
@@ -1388,7 +1388,7 @@ function StudentsFeesPage() {
                   onChange={(event) => updateStudentForm('standard', event.target.value)}
                   aria-invalid={Boolean(studentFormErrors.standard)}
                   aria-describedby={studentFormErrors.standard ? 'student-standard-error' : undefined}
-                  className={`w-full rounded-xl border bg-white px-3.5 py-3 text-sm text-slate-900 outline-none focus:ring-4 focus:ring-indigo-100 ${
+                  className={`w-full min-w-0 max-w-full rounded-xl border bg-white px-3.5 py-3 text-sm text-slate-900 outline-none focus:ring-4 focus:ring-indigo-100 ${
                     studentFormErrors.standard
                       ? 'border-rose-400 focus:border-rose-500'
                       : 'border-slate-300 focus:border-indigo-500'
@@ -1418,7 +1418,7 @@ function StudentsFeesPage() {
                   onChange={(event) => updateStudentForm('fatherName', event.target.value)}
                   aria-invalid={Boolean(studentFormErrors.fatherName)}
                   aria-describedby={studentFormErrors.fatherName ? 'father-name-error' : undefined}
-                  className={`w-full rounded-xl border px-3.5 py-3 text-sm text-slate-900 outline-none focus:ring-4 focus:ring-indigo-100 ${
+                  className={`w-full min-w-0 max-w-full rounded-xl border px-3.5 py-3 text-sm text-slate-900 outline-none focus:ring-4 focus:ring-indigo-100 ${
                     studentFormErrors.fatherName
                       ? 'border-rose-400 focus:border-rose-500'
                       : 'border-slate-300 focus:border-indigo-500'
@@ -1451,7 +1451,7 @@ function StudentsFeesPage() {
                   }
                   aria-invalid={Boolean(studentFormErrors.mobileNumber)}
                   aria-describedby={studentFormErrors.mobileNumber ? 'mobile-number-error' : undefined}
-                  className={`w-full rounded-xl border px-3.5 py-3 text-sm text-slate-900 outline-none focus:ring-4 focus:ring-indigo-100 ${
+                  className={`w-full min-w-0 max-w-full rounded-xl border px-3.5 py-3 text-sm text-slate-900 outline-none focus:ring-4 focus:ring-indigo-100 ${
                     studentFormErrors.mobileNumber
                       ? 'border-rose-400 focus:border-rose-500'
                       : 'border-slate-300 focus:border-indigo-500'
@@ -1487,7 +1487,7 @@ function StudentsFeesPage() {
                       ? 'additional-mobile-number-error'
                       : undefined
                   }
-                  className={`w-full rounded-xl border px-3.5 py-3 text-sm text-slate-900 outline-none focus:ring-4 focus:ring-indigo-100 ${
+                  className={`w-full min-w-0 max-w-full rounded-xl border px-3.5 py-3 text-sm text-slate-900 outline-none focus:ring-4 focus:ring-indigo-100 ${
                     studentFormErrors.additionalMobileNumber
                       ? 'border-rose-400 focus:border-rose-500'
                       : 'border-slate-300 focus:border-indigo-500'
@@ -1504,7 +1504,7 @@ function StudentsFeesPage() {
                 )}
               </label>
 
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex flex-wrap justify-end gap-2 pt-2">
                 <button
                   type="button"
                   disabled={isSavingStudent}

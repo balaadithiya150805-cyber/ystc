@@ -77,9 +77,9 @@ function Navbar({ activePage, onNavigate, isAdmin, canEdit, canViewFees, profile
 
   return (
     <>
-      <header className="border-b border-slate-200/80 bg-white/90 backdrop-blur-xl">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="flex min-h-[4.5rem] items-center justify-between gap-3 md:hidden">
+      <header className="w-full max-w-full border-b border-slate-200/80 bg-white/90 backdrop-blur-xl">
+        <div className="mx-auto w-full min-w-0 max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="flex min-h-[4.5rem] min-w-0 items-center justify-between gap-3 md:hidden">
             <div className="flex min-w-0 items-center gap-2.5">
               <span className="ystc-logo-frame flex h-10 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-200 p-0.5 shadow-sm">
                 <img src="/ystc-logo.png" alt="" aria-hidden="true" className="size-full object-contain" />
@@ -91,7 +91,7 @@ function Navbar({ activePage, onNavigate, isAdmin, canEdit, canViewFees, profile
                 <p className="text-[11px] font-medium text-slate-500">Tuition Center</p>
               </div>
             </div>
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
               <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ring-inset ${permission.className}`}>
                 {permission.label}
               </span>
@@ -153,9 +153,9 @@ function Navbar({ activePage, onNavigate, isAdmin, canEdit, canViewFees, profile
 
       <nav
         aria-label="Main navigation"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200/90 bg-white/95 px-2 pb-[env(safe-area-inset-bottom)] pt-1.5 shadow-[0_-8px_24px_rgba(15,23,42,0.06)] backdrop-blur-xl md:hidden"
+        className="sticky top-0 z-40 w-full min-w-0 max-w-full border-b border-slate-200/90 bg-white/95 px-3 py-2 shadow-[0_6px_18px_rgba(15,23,42,0.06)] backdrop-blur-xl md:hidden"
       >
-        <div className="mx-auto flex max-w-lg items-stretch gap-1">{renderTabs(true)}</div>
+        <div className="mx-auto flex w-full min-w-0 max-w-lg items-stretch gap-1">{renderTabs(true)}</div>
       </nav>
     </>
   )

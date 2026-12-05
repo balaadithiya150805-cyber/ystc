@@ -103,7 +103,7 @@ function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
+    <div className="min-h-screen w-full min-w-0 max-w-full bg-slate-50 text-slate-900">
       <Navbar
         activePage={safeActivePage}
         onNavigate={handleNavigate}
@@ -115,19 +115,19 @@ function App() {
         onSignOut={handleSignOut}
       />
 
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto w-full min-w-0 max-w-7xl px-4 sm:px-6 lg:px-8">
         {signOutError && (
           <p role="alert" className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">
             {signOutError}
           </p>
         )}
 
-        <main className="pb-28 pt-6 sm:pt-8 md:pb-12 md:pt-9">
-          <div className="mb-7 flex items-start gap-3">
+        <main className="w-full min-w-0 max-w-full pb-8 pt-5 sm:pt-8 md:pb-12 md:pt-9">
+          <div className="mb-7 flex min-w-0 items-start gap-3">
             <div className="mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
               <PageIcon aria-hidden="true" size={20} />
             </div>
-            <div>
+            <div className="min-w-0">
               <h2 className="text-2xl font-bold tracking-tight text-slate-900">
                 {page.title}
               </h2>

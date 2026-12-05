@@ -602,6 +602,26 @@ function AttendancePage() {
     container.scrollTo({ left: Math.max(0, left), behavior: 'smooth' })
   }
 
+  useEffect(() => {
+    if (viewMode !== 'monthly' || loading) return undefined
+
+    const frameId = window.requestAnimationFrame(() => {
+      const container = attendanceScrollRef.current
+      const todayColumn = todayColumnRef.current
+      if (!container) return
+
+      if (todayColumn) {
+        const left =
+          todayColumn.offsetLeft - container.clientWidth / 2 + todayColumn.clientWidth / 2
+        container.scrollTo({ left: Math.max(0, left), behavior: 'smooth' })
+      } else {
+        container.scrollTo({ left: 0 })
+      }
+    })
+
+    return () => window.cancelAnimationFrame(frameId)
+  }, [loading, monthYear, today, viewMode])
+
   const openBulkActionConfirm = () => {
     if (!canEdit || !supabase || bulkSavingRef.current) return
     if (!user?.id) {
@@ -910,16 +930,16 @@ function AttendancePage() {
   })
 
   return (
-    <div className="space-y-5 pb-4">
+    <div className="w-full min-w-0 max-w-full space-y-5 pb-4">
       {!canEdit && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
           <span className="font-semibold">View Only Mode:</span> Contact Admin to enable editing.
         </div>
       )}
 
-      <header className="notebook-card flex flex-col gap-5 rounded-2xl border-2 border-slate-800 bg-white p-4 shadow-[3px_3px_0_0_#1e293b] sm:p-5">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div>
+      <header className="notebook-card w-full min-w-0 max-w-full rounded-2xl border-2 border-slate-800 bg-white p-4 shadow-[3px_3px_0_0_#1e293b] sm:p-5">
+        <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0">
             <h2 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
               Monthly Attendance
             </h2>
@@ -929,11 +949,11 @@ function AttendancePage() {
           </div>
           <QuoteOfTheDay />
         </div>
-        <div className="flex flex-col gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+        <div className="flex min-w-0 flex-col gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
           <div
             role="group"
             aria-label="Attendance view"
-            className="flex rounded-xl bg-slate-100 p-1"
+            className="flex min-w-0 rounded-xl bg-slate-100 p-1"
           >
             <button
               type="button"
@@ -1009,10 +1029,10 @@ function AttendancePage() {
 
       <section
         aria-label="Attendance filters and controls"
-        className="notebook-card space-y-4 rounded-2xl border-2 border-slate-800 bg-white p-4 shadow-[3px_3px_0_0_#1e293b] sm:p-5"
+        className="notebook-card w-full min-w-0 max-w-full space-y-4 rounded-2xl border-2 border-slate-800 bg-white p-4 shadow-[3px_3px_0_0_#1e293b] sm:p-5"
       >
-        <div className="grid gap-4 lg:grid-cols-[190px_minmax(0,1fr)_minmax(220px,280px)] lg:items-end">
-          <label className="block">
+        <div className="grid w-full min-w-0 max-w-full gap-4 lg:grid-cols-[190px_minmax(0,1fr)_minmax(220px,280px)] lg:items-end">
+          <label className="block w-full min-w-0 max-w-full">
             <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">
               Month &amp; year
             </span>
@@ -1021,14 +1041,14 @@ function AttendancePage() {
               required
               value={monthYear}
               onChange={(event) => handleMonthChange(event.target.value)}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
+              className="w-full min-w-0 max-w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
             />
           </label>
-          <div>
+          <div className="w-full min-w-0 max-w-full">
             <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">
               Standard
             </span>
-            <div className="flex gap-1.5 overflow-x-auto pb-1">
+            <div className="flex w-full min-w-0 max-w-full flex-wrap gap-1.5 pb-1 sm:gap-2">
               {['All', ...STANDARDS].map((standard) => (
                 <button
                   key={standard}
@@ -1046,11 +1066,11 @@ function AttendancePage() {
               ))}
             </div>
           </div>
-          <label className="block">
+          <label className="block w-full min-w-0 max-w-full">
             <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">
               Student name
             </span>
-            <span className="relative block">
+            <span className="relative block w-full min-w-0 max-w-full">
               <Search
                 aria-hidden="true"
                 size={17}
@@ -1061,7 +1081,7 @@ function AttendancePage() {
                 value={searchText}
                 onChange={(event) => setSearchText(event.target.value)}
                 placeholder="Search students"
-                className="w-full rounded-xl border border-slate-300 py-2.5 pl-9 pr-10 text-sm text-slate-700 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
+                className="w-full min-w-0 max-w-full rounded-xl border border-slate-300 py-2.5 pl-9 pr-10 text-sm text-slate-700 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
               />
               {searchText && (
                 <button
@@ -1107,8 +1127,8 @@ function AttendancePage() {
           </span>
         </div>
 
-        <div className="flex flex-col gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:items-end sm:justify-between">
-          <label className="block w-full sm:max-w-xs">
+        <div className="flex w-full min-w-0 max-w-full flex-col gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:items-end sm:justify-between">
+          <label className="block w-full min-w-0 max-w-full sm:max-w-xs">
             <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">
               Report date
             </span>
@@ -1123,12 +1143,12 @@ function AttendancePage() {
                 followsCurrentPeriodRef.current =
                   monthYear === getCurrentMonth() && nextDate === getToday()
               }}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
+              className="w-full min-w-0 max-w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
             />
           </label>
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="flex w-full min-w-0 flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
             {viewMode === 'daily' && (
-              <div className="flex items-center justify-between gap-1 rounded-xl bg-slate-100 p-1">
+              <div className="flex min-w-0 items-center justify-between gap-1 rounded-xl bg-slate-100 p-1">
                 <button
                   type="button"
                   disabled={selectedDate <= monthStart}
@@ -1157,7 +1177,7 @@ function AttendancePage() {
               </div>
             )}
             {canEdit && (
-              <div className="flex items-center gap-2">
+              <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto">
                 <label className="sr-only" htmlFor="attendance-bulk-action">
                   Bulk attendance action
                 </label>
@@ -1166,7 +1186,7 @@ function AttendancePage() {
                   value={bulkAction}
                   onChange={(event) => setBulkAction(event.target.value)}
                   disabled={bulkSaving}
-                  className="min-w-0 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-700 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100 disabled:opacity-60"
+                  className="w-full min-w-0 max-w-full flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-700 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100 disabled:opacity-60"
                 >
                   <option value="P">Mark All Present</option>
                   <option value="S">Mark All Sunday</option>
@@ -1229,7 +1249,7 @@ function AttendancePage() {
       </div>
 
       {viewMode === 'daily' ? (
-        <section className="notebook-card overflow-hidden rounded-2xl border-2 border-slate-800 bg-white shadow-[3px_3px_0_0_#1e293b]">
+        <section className="notebook-card w-full min-w-0 max-w-full overflow-hidden rounded-2xl border-2 border-slate-800 bg-white shadow-[3px_3px_0_0_#1e293b]">
           <div className="border-b border-slate-200 px-4 py-4 sm:px-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -1327,12 +1347,15 @@ function AttendancePage() {
           ) : null}
         </section>
       ) : (
-        <section className="notebook-card overflow-hidden rounded-2xl border-2 border-slate-800 bg-white shadow-[3px_3px_0_0_#1e293b]">
+        <section className="notebook-card w-full min-w-0 max-w-full overflow-hidden rounded-2xl border-2 border-slate-800 bg-white shadow-[3px_3px_0_0_#1e293b]">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-4 sm:px-5">
-            <div>
+            <div className="min-w-0">
               <h3 className="font-semibold text-slate-900">Monthly attendance sheet</h3>
               <p className="mt-1 text-xs text-slate-500">
                 {selectedSession} session · {monthLabel} · {filteredStudents.length} student{filteredStudents.length === 1 ? '' : 's'}
+              </p>
+              <p className="mt-1 text-[11px] leading-4 text-slate-500 sm:hidden">
+                Swipe horizontally to view dates. Tap a cell to apply the selected Quick Brush.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
@@ -1414,13 +1437,13 @@ function AttendancePage() {
               </p>
             </div>
           ) : !errorMessage ? (
-            <div ref={attendanceScrollRef} className="max-h-[70vh] overflow-auto">
+            <div ref={attendanceScrollRef} className="w-full min-w-0 max-w-full max-h-[70vh] overflow-x-auto overflow-y-auto overscroll-x-contain">
               <table className="w-max min-w-full border-separate border-spacing-0 text-center text-xs">
                 <thead className="sticky top-0 z-30">
                   <tr>
                     <th
                       scope="col"
-                      className="sticky left-0 z-40 min-w-52 border-b border-r border-slate-200 bg-slate-50 px-4 py-3 text-left font-semibold uppercase tracking-wide text-slate-500 shadow-[4px_0_8px_-6px_rgba(15,23,42,0.3)]"
+                      className="sticky left-0 z-40 min-w-32 border-b border-r border-slate-200 bg-slate-50 px-3 py-3 text-left font-semibold uppercase tracking-wide text-slate-500 shadow-[4px_0_8px_-6px_rgba(15,23,42,0.3)] sm:min-w-52 sm:px-4"
                     >
                       Student
                     </th>
@@ -1456,27 +1479,27 @@ function AttendancePage() {
                     <th
                       scope="col"
                       title="Total Present"
-                      className="sticky right-44 z-40 w-12 min-w-12 border-b border-l border-slate-200 bg-slate-50 px-1 py-3 font-semibold text-emerald-700 shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.3)]"
+                      className="w-12 min-w-12 border-b border-l border-slate-200 bg-slate-50 px-1 py-3 font-semibold text-emerald-700 md:sticky md:right-44 md:z-40 md:shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.3)]"
                     >
                       P
                     </th>
                     <th
                       scope="col"
                       title="Total Absent"
-                      className="sticky right-32 z-40 w-12 min-w-12 border-b border-l border-slate-200 bg-slate-50 px-1 py-3 font-semibold text-rose-700 shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.3)]"
+                      className="w-12 min-w-12 border-b border-l border-slate-200 bg-slate-50 px-1 py-3 font-semibold text-rose-700 md:sticky md:right-32 md:z-40 md:shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.3)]"
                     >
                       A
                     </th>
                     <th
                       scope="col"
                       title="Total Latecomer"
-                      className="sticky right-20 z-40 w-12 min-w-12 border-b border-l border-slate-200 bg-slate-50 px-1 py-3 font-semibold text-amber-700 shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.3)]"
+                      className="w-12 min-w-12 border-b border-l border-slate-200 bg-slate-50 px-1 py-3 font-semibold text-amber-700 md:sticky md:right-20 md:z-40 md:shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.3)]"
                     >
                       L
                     </th>
                     <th
                       scope="col"
-                      className="sticky right-0 z-40 w-20 min-w-20 border-b border-l border-slate-200 bg-slate-50 px-1 py-3 font-semibold text-slate-700 shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.3)]"
+                      className="w-20 min-w-20 border-b border-l border-slate-200 bg-slate-50 px-1 py-3 font-semibold text-slate-700 md:sticky md:right-0 md:z-40 md:shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.3)]"
                     >
                       Att. %
                     </th>
@@ -1490,9 +1513,9 @@ function AttendancePage() {
                       <tr key={student.id} className="group">
                         <th
                           scope="row"
-                          className="sticky left-0 z-20 min-w-52 border-b border-r border-slate-100 bg-white px-4 py-2.5 text-left shadow-[4px_0_8px_-6px_rgba(15,23,42,0.25)] group-hover:bg-slate-50"
+                          className="sticky left-0 z-20 min-w-32 border-b border-r border-slate-100 bg-white px-3 py-2.5 text-left shadow-[4px_0_8px_-6px_rgba(15,23,42,0.25)] group-hover:bg-slate-50 sm:min-w-52 sm:px-4"
                         >
-                          <span className="block max-w-48 truncate font-semibold text-slate-800">
+                          <span className="block max-w-28 truncate font-semibold text-slate-800 sm:max-w-48">
                             {student.name}
                           </span>
                           <span className="mt-1 inline-flex rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
@@ -1518,7 +1541,7 @@ function AttendancePage() {
                           return (
                             <td
                               key={date}
-                              className={`border-b border-slate-100 px-1 py-1.5 ${
+                              className={`border-b border-slate-100 px-0 py-1.5 sm:px-1 ${
                                 isToday
                                   ? 'border-x border-indigo-100 bg-indigo-50/50'
                                   : isWeekend
@@ -1532,7 +1555,7 @@ function AttendancePage() {
                                 onClick={() => void handleMonthlyCellClick(student.id, date)}
                                 title={`${statusOption?.label ?? 'Unmarked'}${quickBrush === 'cycle' ? ' · Click to cycle' : ` · Brush: ${quickBrush === 'clear' ? 'Clear' : ATTENDANCE_STATUS_BY_CODE[quickBrush]?.label}`}`}
                                 aria-label={`${student.name}, ${date}: ${statusOption?.label ?? 'unmarked'}`}
-                                className={`mx-auto flex size-8 items-center justify-center rounded-lg border text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-indigo-600 disabled:cursor-default ${statusStyle} ${
+                                className={`mx-auto flex size-11 items-center justify-center rounded-lg border text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-indigo-600 disabled:cursor-default sm:size-8 ${statusStyle} ${
                                   isPending ? 'animate-pulse' : ''
                                 } ${!canEdit && !status ? 'opacity-60' : ''}`}
                               >
@@ -1541,17 +1564,17 @@ function AttendancePage() {
                             </td>
                           )
                         })}
-                        <td className="sticky right-44 z-10 border-b border-l border-slate-100 bg-white px-1 py-2 shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.22)] group-hover:bg-slate-50">
+                        <td className="border-b border-l border-slate-100 bg-white px-1 py-2 group-hover:bg-slate-50 md:sticky md:right-44 md:z-10 md:shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.22)]">
                           <span className="inline-flex min-w-7 justify-center rounded-full bg-emerald-100 px-1.5 py-1 font-bold text-emerald-700">
                             {counts.totalP}
                           </span>
                         </td>
-                        <td className="sticky right-32 z-10 border-b border-l border-slate-100 bg-white px-1 py-2 shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.22)] group-hover:bg-slate-50">
+                        <td className="border-b border-l border-slate-100 bg-white px-1 py-2 group-hover:bg-slate-50 md:sticky md:right-32 md:z-10 md:shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.22)]">
                           <span className="inline-flex min-w-7 justify-center rounded-full bg-rose-100 px-1.5 py-1 font-bold text-rose-700">
                             {counts.totalA}
                           </span>
                         </td>
-                        <td className="sticky right-20 z-10 border-b border-l border-slate-100 bg-white px-1 py-2 shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.22)] group-hover:bg-slate-50">
+                        <td className="border-b border-l border-slate-100 bg-white px-1 py-2 group-hover:bg-slate-50 md:sticky md:right-20 md:z-10 md:shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.22)]">
                           <span className="inline-flex min-w-7 justify-center rounded-full bg-amber-100 px-1.5 py-1 font-bold text-amber-700">
                             {counts.totalL}
                           </span>
@@ -1559,7 +1582,7 @@ function AttendancePage() {
                         <td
                           title={`Sunday: ${counts.totalS} · Holiday: ${counts.totalH}`}
                           aria-label={`Attendance ${counts.attendancePercentage.toFixed(1)}%; Sunday ${counts.totalS}; Holiday ${counts.totalH}`}
-                          className="sticky right-0 z-10 border-b border-l border-slate-100 bg-white px-1 py-2 shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.22)] group-hover:bg-slate-50"
+                          className="border-b border-l border-slate-100 bg-white px-1 py-2 group-hover:bg-slate-50 md:sticky md:right-0 md:z-10 md:shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.22)]"
                         >
                           <span className="inline-flex min-w-14 justify-center rounded-full bg-slate-100 px-1.5 py-1 font-bold text-slate-700">
                             {counts.attendancePercentage.toFixed(1)}%
@@ -1573,9 +1596,9 @@ function AttendancePage() {
                   <tr>
                     <th
                       scope="row"
-                      className="sticky bottom-0 left-0 z-20 border-t border-r border-slate-200 bg-slate-50 px-4 py-3 text-left font-semibold text-slate-700 shadow-[4px_0_8px_-6px_rgba(15,23,42,0.3)]"
+                      className="sticky bottom-0 left-0 z-20 w-32 min-w-32 max-w-32 border-t border-r border-slate-200 bg-slate-50 px-3 py-3 text-left font-semibold text-slate-700 shadow-[4px_0_8px_-6px_rgba(15,23,42,0.3)] sm:w-52 sm:min-w-52 sm:max-w-none sm:px-4"
                     >
-                      Daily attended (P + L)
+                      <span className="block truncate">Daily attended (P + L)</span>
                     </th>
                     {dailyAttendanceSummaries.map((daySummary, index) => {
                       const date = getMonthDate(monthYear, index + 1)
@@ -1613,10 +1636,10 @@ function AttendancePage() {
                         </td>
                       )
                     })}
-                    <td className="sticky bottom-0 right-44 z-20 border-t border-l border-slate-200 bg-slate-50 shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.3)]" />
-                    <td className="sticky bottom-0 right-32 z-20 border-t border-l border-slate-200 bg-slate-50 shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.3)]" />
-                    <td className="sticky bottom-0 right-20 z-20 border-t border-l border-slate-200 bg-slate-50 shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.3)]" />
-                    <td className="sticky bottom-0 right-0 z-20 border-t border-l border-slate-200 bg-slate-50 shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.3)]" />
+                    <td className="sticky bottom-0 border-t border-l border-slate-200 bg-slate-50 md:right-44 md:z-20 md:shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.3)]" />
+                    <td className="sticky bottom-0 border-t border-l border-slate-200 bg-slate-50 md:right-32 md:z-20 md:shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.3)]" />
+                    <td className="sticky bottom-0 border-t border-l border-slate-200 bg-slate-50 md:right-20 md:z-20 md:shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.3)]" />
+                    <td className="sticky bottom-0 border-t border-l border-slate-200 bg-slate-50 md:right-0 md:z-20 md:shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.3)]" />
                   </tr>
                 </tfoot>
               </table>
@@ -1627,7 +1650,7 @@ function AttendancePage() {
 
       {isWhatsAppModalOpen && (
         <div
-          className="modal-backdrop fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/45 px-4 py-6 backdrop-blur-[2px]"
+          className="modal-backdrop fixed inset-0 z-[90] flex items-center justify-center overflow-y-auto bg-slate-950/45 px-4 py-4 backdrop-blur-[2px] sm:py-6"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) setIsWhatsAppModalOpen(false)
           }}
@@ -1636,14 +1659,14 @@ function AttendancePage() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="whatsapp-report-title"
-            className="modal-panel max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-3xl border border-white/70 bg-white p-5 shadow-2xl shadow-slate-950/20 sm:p-7"
+            className="modal-panel w-full min-w-0 max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain rounded-3xl border border-white/70 bg-white p-5 shadow-2xl shadow-slate-950/20 sm:max-w-3xl sm:p-7"
           >
             <div className="flex items-start justify-between gap-4">
               <div className="flex items-start gap-3">
                 <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700">
                   <MessageCircle aria-hidden="true" size={21} />
                 </span>
-                <div>
+                <div className="min-w-0">
                   <h2 id="whatsapp-report-title" className="text-lg font-bold text-slate-900">
                     WhatsApp Daily Reports
                   </h2>
@@ -1677,7 +1700,7 @@ function AttendancePage() {
                   value={whatsappNumber}
                   onChange={(event) => updateWhatsappNumber(event.target.value)}
                   placeholder="919876543210"
-                  className="w-full rounded-xl border border-slate-300 py-2.5 pl-9 pr-3 text-sm text-slate-700 outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-100"
+                  className="w-full min-w-0 max-w-full rounded-xl border border-slate-300 py-2.5 pl-9 pr-3 text-sm text-slate-700 outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-100"
                 />
               </span>
               <span className="mt-1.5 block text-xs text-slate-500">

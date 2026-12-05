@@ -340,7 +340,7 @@ function AdminPage() {
   const attendanceOnlyCount = staffProfiles.length - feesAccessCount
 
   return (
-    <div className="space-y-6">
+    <div className="w-full min-w-0 max-w-full space-y-6">
       <div className="flex flex-wrap gap-2" aria-label="Staff page access summary">
         <span className="inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-200">
           Attendance + Fees
@@ -356,7 +356,7 @@ function AdminPage() {
         </span>
       </div>
 
-      <section aria-label="Staff permission summary" className="grid gap-3 sm:grid-cols-3">
+      <section aria-label="Staff permission summary" className="grid w-full min-w-0 max-w-full gap-3 sm:grid-cols-3">
         <SummaryMetric label="Total Staff Accounts" value={staffProfiles.length} tone="indigo" />
         <SummaryMetric label="Editors Enabled" value={editorCount} tone="emerald" />
         <SummaryMetric label="View Only" value={viewOnlyCount} tone="slate" />
@@ -379,7 +379,7 @@ function AdminPage() {
         </div>
       )}
 
-      <section className="notebook-card overflow-hidden rounded-2xl border-2 border-slate-800 bg-white shadow-[3px_3px_0_0_#1e293b]">
+      <section className="notebook-card w-full min-w-0 max-w-full overflow-hidden rounded-2xl border-2 border-slate-800 bg-white shadow-[3px_3px_0_0_#1e293b]">
         <div className="border-b border-slate-200 px-5 py-4 sm:px-6">
           <h3 className="font-semibold text-slate-900">Team access</h3>
           <p className="mt-1 text-sm text-slate-500">
@@ -403,7 +403,7 @@ function AdminPage() {
                 const isStaff = member.role === 'staff'
 
                 return (
-                  <article key={member.id} className="space-y-3 px-5 py-4">
+                  <article key={member.id} className="w-full min-w-0 space-y-3 px-4 py-4 sm:px-5">
                     <div className="flex items-center gap-3">
                       <MemberAvatar member={member} />
                       <div className="min-w-0 flex-1">
@@ -565,12 +565,12 @@ function AdminPage() {
         )}
       </section>
 
-      <aside className="notebook-card rounded-2xl border-2 border-slate-800 bg-indigo-50/70 p-4 shadow-[3px_3px_0_0_#1e293b] sm:p-5">
+      <aside className="notebook-card w-full min-w-0 max-w-full rounded-2xl border-2 border-slate-800 bg-indigo-50/70 p-4 shadow-[3px_3px_0_0_#1e293b] sm:p-5">
         <div className="flex gap-3">
           <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-white text-indigo-600 shadow-sm">
             <Info aria-hidden="true" size={18} />
           </span>
-          <div>
+          <div className="min-w-0">
             <h3 className="text-sm font-semibold text-indigo-950">Adding a teacher</h3>
             <p className="mt-1 text-sm leading-6 text-indigo-900/75">
               New teachers can create an account from the login screen. Use Page Access to control fee visibility and Can Edit separately. Attendance Only + Can Edit lets a teacher mark attendance without seeing fee details.
