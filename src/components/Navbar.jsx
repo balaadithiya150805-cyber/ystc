@@ -19,8 +19,12 @@ function getInitials(name) {
     : (words[0]?.slice(0, 2) || 'YS').toUpperCase()
 }
 
-function Navbar({ activePage, onNavigate, isAdmin, canEdit, profile, user, onSignOut }) {
-  const visibleTabs = tabs.filter((tab) => tab.id !== 'admin' || isAdmin)
+function Navbar({ activePage, onNavigate, isAdmin, canEdit, canViewFees, profile, user, onSignOut }) {
+  const visibleTabs = tabs.filter(
+    (tab) =>
+      (tab.id !== 'admin' || isAdmin) &&
+      (tab.id !== 'students' || canViewFees),
+  )
   const displayName = profile?.full_name?.trim() || user?.email || 'Staff member'
   const initials = getInitials(profile?.full_name?.trim() || user?.email?.split('@')[0] || '')
   const permission = isAdmin

@@ -41,7 +41,7 @@ export function AuthProvider({ children }) {
       try {
         const { data, error } = await supabase
           .from('profiles')
-          .select('id, email, full_name, role, can_edit')
+          .select('id, email, full_name, role, can_edit, can_view_fees')
           .eq('id', authUser.id)
           .maybeSingle()
 
@@ -141,6 +141,7 @@ export function AuthProvider({ children }) {
 
   const isAdmin = profile?.role === 'admin'
   const canEdit = isAdmin || profile?.can_edit === true
+  const canViewFees = profile?.role === 'admin' || profile?.can_view_fees === true
 
   const value = useMemo(
     () => ({
@@ -149,13 +150,14 @@ export function AuthProvider({ children }) {
       loading,
       isAdmin,
       canEdit,
+      canViewFees,
       authError,
       profileError,
       signIn,
       signUp,
       signOut,
     }),
-    [user, profile, loading, isAdmin, canEdit, authError, profileError],
+    [user, profile, loading, isAdmin, canEdit, canViewFees, authError, profileError],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

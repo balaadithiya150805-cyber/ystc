@@ -4,6 +4,7 @@ create table public.profiles (
   full_name text not null default '',
   role text not null default 'staff' check (role in ('admin', 'staff')),
   can_edit boolean not null default false,
+  can_view_fees boolean not null default false,
   created_at timestamptz not null default now()
 );
 
@@ -172,23 +173,58 @@ create policy "Editors can delete attendance"
 create policy "Authenticated users can read fees"
   on public.fees for select
   to authenticated
-  using (public.has_active_profile());
+  using (
+    exists (
+      select 1
+      from public.profiles
+      where id = (select auth.uid())
+        and (role = 'admin' or can_view_fees = true)
+    )
+  );
 
 create policy "Editors can insert fees"
   on public.fees for insert
   to authenticated
-  with check (public.has_edit_access());
+  with check (
+    exists (
+      select 1
+      from public.profiles
+      where id = (select auth.uid())
+        and (role = 'admin' or (can_edit = true and can_view_fees = true))
+    )
+  );
 
 create policy "Editors can update fees"
   on public.fees for update
   to authenticated
-  using (public.has_edit_access())
-  with check (public.has_edit_access());
+  using (
+    exists (
+      select 1
+      from public.profiles
+      where id = (select auth.uid())
+        and (role = 'admin' or (can_edit = true and can_view_fees = true))
+    )
+  )
+  with check (
+    exists (
+      select 1
+      from public.profiles
+      where id = (select auth.uid())
+        and (role = 'admin' or (can_edit = true and can_view_fees = true))
+    )
+  );
 
 create policy "Editors can delete fees"
   on public.fees for delete
   to authenticated
-  using (public.has_edit_access());
+  using (
+    exists (
+      select 1
+      from public.profiles
+      where id = (select auth.uid())
+        and (role = 'admin' or (can_edit = true and can_view_fees = true))
+    )
+  );
 
 grant usage on schema public to authenticated;
 grant select, insert, update on public.profiles to authenticated;

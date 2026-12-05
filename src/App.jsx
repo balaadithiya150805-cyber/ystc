@@ -32,8 +32,12 @@ const pages = {
 function App() {
   const [activePage, setActivePage] = useState('attendance')
   const [signOutError, setSignOutError] = useState('')
-  const { user, profile, loading, isAdmin, canEdit, profileError, signOut } = useAuth()
-  const safeActivePage = activePage === 'admin' && !isAdmin ? 'attendance' : activePage
+  const { user, profile, loading, isAdmin, canEdit, canViewFees, profileError, signOut } = useAuth()
+  const safeActivePage =
+    (activePage === 'admin' && !isAdmin) ||
+    (activePage === 'students' && !canViewFees)
+      ? 'attendance'
+      : activePage
   const page = pages[safeActivePage]
   const PageComponent = page.component
   const PageIcon = page.icon
@@ -84,6 +88,7 @@ function App() {
 
   const handleNavigate = (pageId) => {
     if (pageId === 'admin' && !isAdmin) return
+    if (pageId === 'students' && !canViewFees) return
     setActivePage(pageId)
   }
 
@@ -91,6 +96,7 @@ function App() {
     try {
       setSignOutError('')
       await signOut()
+      setActivePage('attendance')
     } catch (error) {
       setSignOutError(error instanceof Error ? error.message : 'Unable to sign out. Please try again.')
     }
@@ -103,6 +109,7 @@ function App() {
         onNavigate={handleNavigate}
         isAdmin={isAdmin}
         canEdit={canEdit}
+        canViewFees={canViewFees}
         profile={profile}
         user={user}
         onSignOut={handleSignOut}

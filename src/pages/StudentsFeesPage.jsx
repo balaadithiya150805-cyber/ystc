@@ -172,7 +172,7 @@ function SummaryCard({ label, value, tone = 'slate', icon: Icon }) {
 }
 
 function StudentsFeesPage() {
-  const { user, canEdit } = useAuth()
+  const { user, canEdit, canViewFees } = useAuth()
   const { toast } = useToast()
   const [monthYear, setMonthYear] = useState(getCurrentMonth)
   const [standardFilter, setStandardFilter] = useState('All')
@@ -246,6 +246,14 @@ function StudentsFeesPage() {
       setLoading(true)
       setErrorMessage('')
 
+      if (!canViewFees) {
+        setStudents([])
+        setFees([])
+        setDraftFees({})
+        setLoading(false)
+        return
+      }
+
       if (!supabase) {
         setStudents([])
         setFees([])
@@ -296,7 +304,7 @@ function StudentsFeesPage() {
       isCurrent = false
       window.clearTimeout(timerId)
     }
-  }, [monthYear, showRemoved, refreshVersion])
+  }, [monthYear, showRemoved, refreshVersion, canViewFees])
 
   useEffect(() => {
     if (!isAddModalOpen) return undefined
@@ -642,6 +650,17 @@ function StudentsFeesPage() {
     } finally {
       setIsSavingToDrive(false)
     }
+  }
+
+  if (!canViewFees) {
+    return (
+      <section className="rounded-2xl border border-amber-200 bg-white p-6 shadow-sm sm:p-8">
+        <h3 className="text-lg font-semibold text-slate-900">Access Restricted</h3>
+        <p className="mt-2 text-sm leading-6 text-slate-600">
+          — Contact Admin to enable Fees access.
+        </p>
+      </section>
+    )
   }
 
   return (
